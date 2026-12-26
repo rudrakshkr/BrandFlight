@@ -1,3 +1,4 @@
+import { request, RequestError } from './lib/api'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import BrandFlightLogo from './BrandFlightLogo'
@@ -36,17 +37,17 @@ interface VerificationResponse {
   message?: string
 }
 
-interface Props {
-  apiBaseUrl: string
-}
-
 function formatDate(value?: string) {
   if (!value) return 'Not available'
   const date = new Date(value)
   return Number.isNaN(date.getTime())
     ? 'Not available'
     : date.toLocaleString(undefined, {
-        year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
       })
 }
 
@@ -55,7 +56,7 @@ function shortHash(value?: string) {
   return `${value.slice(0, 18)}…${value.slice(-10)}`
 }
 
-export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
+export default function ReleasePassportVerificationPage() {
   const { passportId } = useParams()
   const [result, setResult] = useState<VerificationResponse | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'not-found' | 'error'>('loading')
@@ -64,7 +65,7 @@ export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
   const pageState = passportId ? state : 'not-found'
 
   useEffect(() => {
-    if (!passportId) return;
+    if (!passportId) return
 
     const controller = new AbortController()
     const verify = async () => {
@@ -73,25 +74,19 @@ export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
       setResult(null)
 
       try {
-        const response = await fetch(
-          `${apiBaseUrl}/api/submissions/passport/${encodeURIComponent(passportId)}/verify`,
-          { signal: controller.signal, headers: { Accept: 'application/json' } },
+        const data = await request<VerificationResponse>(
+          '/api/submissions/passport/' + encodeURIComponent(passportId) + '/verify',
+          { signal: controller.signal },
         )
-        const data = await response.json().catch(() => null) as VerificationResponse | null
-
-        if (response.status === 404 || data?.status === 'NOT_FOUND') {
-          setResult(data)
-          setState('not-found')
-          return
-        }
-        if (!response.ok || !data) {
-          throw new Error(data?.message || `Verification service returned HTTP ${response.status}.`)
-        }
-
+        if (controller.signal.aborted) return
         setResult(data)
         setState('ready')
       } catch (err) {
         if (controller.signal.aborted) return
+        if (err instanceof RequestError && err.status === 404) {
+          setState('not-found')
+          return
+        }
         setError(err instanceof Error ? err.message : 'Unable to verify this release passport.')
         setState('error')
       }
@@ -99,47 +94,51 @@ export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
 
     void verify()
     return () => controller.abort()
-  }, [apiBaseUrl, passportId, retryCount])
+  }, [passportId, retryCount])
 
-  const checkRows = result?.checks ? [
-    {
-      key: 'passport',
-      title: 'Passport signature',
-      detail: 'The approval snapshot has a valid BrandFlight signature.',
-      passed: result.checks.passportSignature,
-      notApplicable: false,
-    },
-    {
-      key: 'campaign',
-      title: 'Campaign version',
-      detail: 'The campaign title, brand and content still match the approved snapshot.',
-      passed: result.checks.campaignSnapshot,
-      notApplicable: false,
-    },
-    {
-      key: 'text',
-      title: 'Text preflight & brand rules',
-      detail: 'The saved text audit receipt matches the campaign and current text rules and approved facts.',
-      passed: result.checks.textAuditReceipt,
-      notApplicable: false,
-    },
-    {
-      key: 'image',
-      title: 'Image preflight',
-      detail: result.checks.imageAuditReceipt === null
-        ? 'No campaign image was included in this approval.'
-        : 'The saved image audit receipt matches the approved image, alt text and brand colour settings.',
-      passed: result.checks.imageAuditReceipt,
-      notApplicable: result.checks.imageAuditReceipt === null,
-    },
-    {
-      key: 'approval',
-      title: 'Approval decision',
-      detail: 'The campaign is still approved by the reviewer recorded in this passport.',
-      passed: result.checks.approvalState,
-      notApplicable: false,
-    },
-  ] : []
+  const checkRows = result?.checks
+    ? [
+        {
+          key: 'passport',
+          title: 'Passport signature',
+          detail: 'The approval snapshot has a valid BrandFlight signature.',
+          passed: result.checks.passportSignature,
+          notApplicable: false,
+        },
+        {
+          key: 'campaign',
+          title: 'Campaign version',
+          detail: 'The campaign title, brand and content still match the approved snapshot.',
+          passed: result.checks.campaignSnapshot,
+          notApplicable: false,
+        },
+        {
+          key: 'text',
+          title: 'Text preflight & brand rules',
+          detail:
+            'The saved text audit receipt matches the campaign and current text rules and approved facts.',
+          passed: result.checks.textAuditReceipt,
+          notApplicable: false,
+        },
+        {
+          key: 'image',
+          title: 'Image preflight',
+          detail:
+            result.checks.imageAuditReceipt === null
+              ? 'No campaign image was included in this approval.'
+              : 'The saved image audit receipt matches the approved image, alt text and brand colour settings.',
+          passed: result.checks.imageAuditReceipt,
+          notApplicable: result.checks.imageAuditReceipt === null,
+        },
+        {
+          key: 'approval',
+          title: 'Approval decision',
+          detail: 'The campaign is still approved by the reviewer recorded in this passport.',
+          passed: result.checks.approvalState,
+          notApplicable: false,
+        },
+      ]
+    : []
 
   return (
     <main className="bf-passport-verify-page">
@@ -161,7 +160,9 @@ export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
 
         {pageState === 'not-found' && (
           <section className="bf-passport-state-card bf-passport-state-error" role="alert">
-            <span className="bf-passport-state-icon" aria-hidden="true">?</span>
+            <span className="bf-passport-state-icon" aria-hidden="true">
+              ?
+            </span>
             <p className="bf-passport-eyebrow">PUBLIC VERIFICATION</p>
             <h1>Passport not found</h1>
             <p>This link may be incorrect, or the release passport is no longer available.</p>
@@ -170,11 +171,19 @@ export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
 
         {pageState === 'error' && (
           <section className="bf-passport-state-card bf-passport-state-error" role="alert">
-            <span className="bf-passport-state-icon" aria-hidden="true">!</span>
+            <span className="bf-passport-state-icon" aria-hidden="true">
+              !
+            </span>
             <p className="bf-passport-eyebrow">VERIFICATION UNAVAILABLE</p>
             <h1>We could not check this passport</h1>
             <p>{error}</p>
-            <button type="button" className="bf-passport-retry" onClick={() => setRetryCount((count) => count + 1)}>Try again</button>
+            <button
+              type="button"
+              className="bf-passport-retry"
+              onClick={() => setRetryCount((count) => count + 1)}
+            >
+              Try again
+            </button>
           </section>
         )}
 
@@ -184,12 +193,16 @@ export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
               <div className="bf-passport-result-copy">
                 <p className="bf-passport-eyebrow">PUBLIC VERIFICATION REPORT</p>
                 <div className="bf-passport-result-title-row">
-                  <span className="bf-passport-result-icon" aria-hidden="true">{result.valid ? '✓' : '!'}</span>
+                  <span className="bf-passport-result-icon" aria-hidden="true">
+                    {result.valid ? '✓' : '!'}
+                  </span>
                   <div>
                     <h1>{result.valid ? 'Release passport verified' : 'Verification needs attention'}</h1>
-                    <p>{result.valid
-                      ? 'This campaign matches the version and approval record held by BrandFlight.'
-                      : 'This passport did not pass every check. Review the mismatches below before relying on this approval record.'}</p>
+                    <p>
+                      {result.valid
+                        ? 'This campaign matches the version and approval record held by BrandFlight.'
+                        : 'This passport did not pass every check. Review the mismatches below before relying on this approval record.'}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -200,9 +213,13 @@ export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
               <div className="bf-passport-section-heading">
                 <div>
                   <p className="bf-passport-eyebrow">APPROVED CAMPAIGN</p>
-                  <h2 id="bf-passport-campaign-title">{result.campaign?.title || 'Campaign details unavailable'}</h2>
+                  <h2 id="bf-passport-campaign-title">
+                    {result.campaign?.title || 'Campaign details unavailable'}
+                  </h2>
                 </div>
-                <span className="bf-passport-brand-chip">{result.campaign?.brandName || 'Brand not available'}</span>
+                <span className="bf-passport-brand-chip">
+                  {result.campaign?.brandName || 'Brand not available'}
+                </span>
               </div>
               <div className="bf-passport-meta-grid">
                 <div>
@@ -229,27 +246,43 @@ export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
                 <div>
                   <p className="bf-passport-eyebrow">HUMAN REVIEW RECORD</p>
                   <h2 id="bf-passport-override-title">Reviewer override recorded</h2>
-                  <p>The reviewer approved the campaign while acknowledging the findings below. The reason and finding list are covered by the passport signature.</p>
+                  <p>
+                    The reviewer approved the campaign while acknowledging the findings below. The reason and
+                    finding list are covered by the passport signature.
+                  </p>
                 </div>
                 <strong>Reason supplied by {result.approval.reviewerName}</strong>
                 <p className="bf-passport-override-reason">{result.approval.override.reason}</p>
                 {result.approval.override.highRiskFindings.length > 0 && (
                   <div>
                     <strong>High-risk findings acknowledged</strong>
-                    <ul>{result.approval.override.highRiskFindings.map((finding, index) => (
-                      <li key={`passport-error-${finding.ruleCode}-${index}`}>{finding.title}{finding.ruleCode ? ` · ${finding.ruleCode}` : ''}</li>
-                    ))}</ul>
+                    <ul>
+                      {result.approval.override.highRiskFindings.map((finding, index) => (
+                        <li key={`passport-error-${finding.ruleCode}-${index}`}>
+                          {finding.title}
+                          {finding.ruleCode ? ` · ${finding.ruleCode}` : ''}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
                 {result.approval.override.warnings.length > 0 && (
                   <div>
                     <strong>Warnings acknowledged</strong>
-                    <ul>{result.approval.override.warnings.map((finding, index) => (
-                      <li key={`passport-warning-${finding.ruleCode}-${index}`}>{finding.title}{finding.ruleCode ? ` · ${finding.ruleCode}` : ''}</li>
-                    ))}</ul>
+                    <ul>
+                      {result.approval.override.warnings.map((finding, index) => (
+                        <li key={`passport-warning-${finding.ruleCode}-${index}`}>
+                          {finding.title}
+                          {finding.ruleCode ? ` · ${finding.ruleCode}` : ''}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
-                <small>This is a record of the reviewer's decision, not a claim that the findings were technically cleared.</small>
+                <small>
+                  This is a record of the reviewer's decision, not a claim that the findings were technically
+                  cleared.
+                </small>
               </section>
             )}
 
@@ -260,17 +293,27 @@ export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
                   <h2 id="bf-passport-checks-title">What did BrandFlight verify?</h2>
                   <p>Each check compares the issued record with the current campaign state.</p>
                 </div>
-                <strong className="bf-passport-check-count">{checkRows.filter((check) => !check.notApplicable && check.passed === true).length} / {checkRows.filter((check) => !check.notApplicable).length} required checks verified</strong>
+                <strong className="bf-passport-check-count">
+                  {checkRows.filter((check) => !check.notApplicable && check.passed === true).length} /{' '}
+                  {checkRows.filter((check) => !check.notApplicable).length} required checks verified
+                </strong>
               </div>
               <div className="bf-passport-check-list">
                 {checkRows.map((check) => (
-                  <article className={`bf-passport-check-row ${check.passed === true || check.notApplicable ? 'is-passed' : 'is-failed'}`} key={check.key}>
-                    <span className="bf-passport-check-icon" aria-hidden="true">{check.notApplicable ? '—' : check.passed ? '✓' : '!'}</span>
+                  <article
+                    className={`bf-passport-check-row ${check.passed === true || check.notApplicable ? 'is-passed' : 'is-failed'}`}
+                    key={check.key}
+                  >
+                    <span className="bf-passport-check-icon" aria-hidden="true">
+                      {check.notApplicable ? '—' : check.passed ? '✓' : '!'}
+                    </span>
                     <div>
                       <h3>{check.title}</h3>
                       <p>{check.detail}</p>
                     </div>
-                    <strong>{check.notApplicable ? 'Not applicable' : check.passed ? 'Verified' : 'Mismatch'}</strong>
+                    <strong>
+                      {check.notApplicable ? 'Not applicable' : check.passed ? 'Verified' : 'Mismatch'}
+                    </strong>
                   </article>
                 ))}
               </div>
@@ -282,8 +325,18 @@ export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
                 <h2>Preflight evidence</h2>
               </div>
               <div className="bf-passport-audit-values">
-                <span><strong>Text semantic review</strong>{result.audit?.textSemanticStatus === 'completed' ? 'Completed' : 'Unavailable'}</span>
-                <span><strong>Image audit</strong>{result.audit ? (result.audit.image === 'completed' ? 'Completed' : 'Not applicable') : 'Unavailable'}</span>
+                <span>
+                  <strong>Text semantic review</strong>
+                  {result.audit?.textSemanticStatus === 'completed' ? 'Completed' : 'Unavailable'}
+                </span>
+                <span>
+                  <strong>Image audit</strong>
+                  {result.audit
+                    ? result.audit.image === 'completed'
+                      ? 'Completed'
+                      : 'Not applicable'
+                    : 'Unavailable'}
+                </span>
               </div>
             </section>
 
@@ -291,18 +344,27 @@ export default function ReleasePassportVerificationPage({ apiBaseUrl }: Props) {
               <div>
                 <p className="bf-passport-eyebrow">RECORD REFERENCE</p>
                 <h2>Snapshot fingerprint</h2>
-                <p>This fingerprint identifies the signed approval snapshot. It is not the campaign content itself.</p>
+                <p>
+                  This fingerprint identifies the signed approval snapshot. It is not the campaign content
+                  itself.
+                </p>
               </div>
               <code title={result.passportHash}>{shortHash(result.passportHash)}</code>
             </section>
 
             <footer className="bf-passport-disclaimer">
               <span aria-hidden="true">i</span>
-              <p>A verified passport confirms the integrity of the recorded approval, campaign snapshot and audit evidence. It is not a legal compliance certificate and does not independently prove that marketing claims are true.</p>
+              <p>
+                A verified passport confirms the integrity of the recorded approval, campaign snapshot and
+                audit evidence. It is not a legal compliance certificate and does not independently prove that
+                marketing claims are true.
+              </p>
             </footer>
             <div className="bf-passport-page-footer">
               <span>BrandFlight · Public, read-only verification</span>
-              <button type="button" onClick={() => setRetryCount((count) => count + 1)}>Recheck</button>
+              <button type="button" onClick={() => setRetryCount((count) => count + 1)}>
+                Recheck
+              </button>
             </div>
           </>
         )}

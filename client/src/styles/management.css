@@ -1,0 +1,645 @@
+/* Workspace overview */
+:where(
+  .bf-manager-hero,
+  .bf-governance-insights-header,
+  .bf-manager-table-header,
+  .bf-governance-rule-topline,
+  .bf-governance-reason-topline,
+  .bf-governance-breakdown-heading,
+  .bf-rulebook-section-heading,
+  .bf-contrast-heading,
+  .bf-contrast-ratio-row,
+  .bf-accessibility-standards-heading,
+  .bf-accessibility-role-row,
+  .bf-passport-verify-header,
+  .bf-passport-result-hero,
+  .bf-passport-section-heading,
+  .bf-passport-audit-note,
+  .bf-passport-reference-card,
+  .bf-passport-page-footer
+) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.bf-manager-actions,
+.bf-governance-breakdowns,
+.bf-contrast-controls,
+.bf-rulebook-form-grid,
+.bf-contrast-thresholds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.bf-manager-action {
+  padding: 17px 20px;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  text-align: left;
+  border-radius: 14px;
+  gap: 15px;
+}
+.bf-manager-action strong,
+.bf-manager-action small,
+.bf-manager-table small,
+.bf-contrast-threshold small,
+.bf-brand-asset-file span {
+  display: block;
+}
+.bf-manager-action strong {
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+.bf-manager-action small {
+  font-weight: 420;
+}
+.bf-manager-action-icon {
+  color: var(--teal);
+  display: grid;
+  place-items: center;
+  width: 43px;
+  height: 43px;
+  border-radius: 13px;
+  background: var(--mint);
+}
+.bf-manager-action:last-child .bf-manager-action-icon {
+  background: #fff1db;
+  color: #985607;
+}
+.bf-manager-metrics,
+.bf-governance-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px;
+  margin: var(--gap) 0;
+}
+.bf-manager-metric,
+.bf-governance-metrics article {
+  display: grid;
+  align-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 590;
+  border-radius: 15px;
+  background: white;
+  box-shadow: var(--shadow);
+  padding: clamp(15px, 1.5vw, 24px);
+  border: 1px solid var(--line);
+}
+.bf-manager-metric strong,
+.bf-governance-metrics strong {
+  font: 790 36px var(--head);
+  letter-spacing: -0.04em;
+  animation: rise 0.35s ease-out;
+}
+.bf-manager-metric-total {
+  background:
+    linear-gradient(90deg, #063c36f5, #07322c56),
+    url('/valley.webp') center 73% / cover;
+  color: white;
+}
+.bf-manager-metric-total strong,
+.bf-manager-metric-total .bf-manager-metric-note {
+  color: white;
+}
+.bf-manager-metric-label:before {
+  content: '';
+  display: inline-block;
+  margin-right: 8px;
+  width: 8px;
+  height: 8px;
+  background: #a9efb7;
+  border-radius: 50%;
+}
+.bf-manager-metric:nth-child(2) .bf-manager-metric-label:before {
+  background: #6689ca;
+}
+.bf-manager-metric:nth-child(3) .bf-manager-metric-label:before {
+  background: #e19637;
+}
+.bf-manager-metric:last-child .bf-manager-metric-label:before {
+  background: #169765;
+}
+.bf-manager-metric-note,
+.bf-manager-table-header p,
+.bf-governance-insights-header p,
+.bf-governance-period,
+.bf-governance-footnote,
+.bf-manager-register-footnote,
+.bf-governance-reason-meta,
+.bf-governance-rule-footer,
+.bf-contrast-disclaimer,
+.bf-accessibility-standards-note,
+.bf-passport-disclaimer,
+.bf-passport-page-footer {
+  font-size: 12px;
+  font-weight: 420;
+  color: var(--faint);
+}
+.bf-governance-insights,
+.bf-manager-table-card,
+.bf-card-body {
+  padding: var(--pad);
+}
+.bf-governance-insights {
+  margin-bottom: var(--gap);
+}
+.bf-governance-insights-header h2 {
+  margin: 4px 0;
+}
+.bf-manager-empty,
+.bf-governance-empty,
+.bf-governance-no-rules,
+.bf-empty-state {
+  background: var(--paper);
+  padding: 23px;
+  border-radius: 12px;
+  text-align: center;
+  margin-top: 16px;
+  font-size: 13px;
+}
+.bf-governance-metrics article {
+  background: var(--paper);
+  box-shadow: none;
+  border: none;
+}
+.bf-governance-metrics strong {
+  font-size: 24px;
+}
+.bf-governance-breakdown-heading {
+  padding-bottom: 12px;
+}
+.bf-governance-rule,
+.bf-governance-reason {
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.bf-governance-reason-meta,
+.bf-governance-rule-footer {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.bf-governance-rule-track {
+  height: 8px;
+  background: var(--low);
+  border-radius: 8px;
+  margin-block: 7px;
+}
+.bf-governance-rule-track > * {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--teal);
+}
+.bf-manager-table-scroll {
+  overflow-x: auto;
+  margin: 17px 0;
+}
+.bf-manager-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+.bf-manager-table :is(th, td) {
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.bf-manager-table th {
+  font-size: 12px;
+  background: var(--paper);
+  font-weight: 620;
+}
+.bf-manager-table td:first-child {
+  width: 28%;
+}
+.bf-manager-row-clickable {
+  cursor: pointer;
+}
+.bf-manager-row-clickable:hover {
+  background: #f3f9f6;
+}
+.bf-manager-row-clickable:focus-visible {
+  outline-offset: -3px;
+}
+.bf-manager-register-footnote,
+.bf-governance-footnote {
+  margin-top: 16px;
+}
+/* Rulebook */
+.rule-index {
+  margin: var(--gap) 0;
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.rule-index button {
+  padding: 10px 21px;
+}
+.bf-rulebook-section,
+.bf-rulebook-form,
+.bf-rulebook-record-list,
+.bf-contrast-analyzer,
+.bf-accessibility-standards,
+.bf-rule-box,
+.bf-contrast-preview,
+.bf-brand-asset-preview,
+.bf-brand-asset-placeholder,
+.bf-governance-breakdown {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.bf-rulebook-section {
+  gap: 22px;
+  animation: rise 0.22s ease-out;
+}
+.bf-section-meta {
+  margin-top: 6px;
+}
+.bf-rulebook-management,
+.bf-brand-asset-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.24fr);
+  gap: var(--gap);
+  align-items: start;
+}
+.bf-rulebook-management .bf-rulebook-form,
+.bf-contrast-analyzer,
+.bf-accessibility-standards,
+.bf-brand-asset-preview {
+  background: var(--paper);
+  border-radius: 14px;
+  padding: 20px;
+}
+.bf-rulebook-management .bf-rulebook-form {
+  position: sticky;
+  top: 20px;
+  max-height: calc(100dvh - 45px);
+  overflow: auto;
+}
+.bf-rulebook-full-width {
+  grid-column: 1/-1;
+}
+.bf-rulebook-item-actions,
+.bf-brand-asset-required,
+.bf-rulebook-swatches,
+.bf-contrast-control-fields,
+.bf-contrast-recommendation,
+.bf-contrast-recommendation-actions,
+.bf-accessibility-role-fields,
+.bf-accessibility-color-field {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.bf-field,
+.bf-rulebook-form-grid > *,
+.bf-contrast-controls > * {
+  min-width: 0;
+}
+.bf-rule-box {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  gap: 10px;
+  font-size: 13px;
+}
+.bf-rulebook-pattern,
+.bf-rulebook-json {
+  font: 13px/1.6 monospace;
+}
+.bf-rulebook-json {
+  min-height: 260px;
+}
+.bf-brand-asset-preview {
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+  min-height: 206px;
+}
+.bf-brand-asset-preview img {
+  max-height: 245px;
+  object-fit: contain;
+}
+.bf-brand-asset-placeholder span {
+  font-size: 38px;
+  color: var(--teal);
+}
+.bf-contrast-analyzer,
+.bf-accessibility-standards {
+  font-size: 13px;
+  gap: 20px;
+}
+.bf-contrast-heading h3,
+.bf-accessibility-standards-heading h3 {
+  margin: 6px 0;
+}
+.bf-contrast-count {
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--teal);
+}
+.bf-contrast-control-title {
+  display: block;
+  font-weight: 610;
+  margin-bottom: 6px;
+}
+.bf-contrast-select-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 2 1 175px;
+  min-width: 0;
+}
+.bf-contrast-swatch {
+  width: 35px;
+  height: 35px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  flex: none;
+}
+.bf-contrast-hex-input {
+  flex: 1 1 100px;
+}
+.bf-contrast-preview {
+  padding: 25px;
+  border-radius: 13px;
+  gap: 8px;
+}
+.bf-contrast-preview strong,
+.bf-contrast-preview small {
+  color: inherit;
+}
+.bf-contrast-preview strong,
+.bf-contrast-ratio-row strong {
+  font: 750 23px var(--head);
+  display: block;
+}
+.bf-contrast-threshold {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px;
+  border-radius: 12px;
+  background: white;
+}
+.bf-contrast-threshold em {
+  margin-left: auto;
+  font-size: 12px;
+  font-style: normal;
+}
+.is-pass,
+.bf-contrast-pass-note,
+.bf-passport-check-row.is-passed .bf-passport-check-icon {
+  color: var(--teal);
+}
+.is-fail,
+.is-review,
+.bf-contrast-field-error,
+.bf-contrast-copy-error,
+.bf-passport-check-row.is-failed .bf-passport-check-icon {
+  color: var(--red);
+}
+.bf-contrast-recommendation {
+  padding: 15px;
+  background: #fdf1dc;
+  border-radius: 13px;
+}
+.bf-contrast-recommendation-swatch {
+  padding: 10px;
+  border-radius: 8px;
+  font-size: 20px;
+}
+.bf-accessibility-role-row {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.bf-accessibility-role-copy {
+  flex: 1 1 260px;
+}
+.bf-accessibility-color-field {
+  margin-top: 6px;
+  flex-wrap: nowrap;
+}
+.bf-accessibility-role-fields label {
+  flex: 1 1 152px;
+  min-width: 0;
+}
+.bf-accessibility-role-fields {
+  flex: 1 1 356px;
+}
+.bf-accessibility-color-field input[type='color'] {
+  flex: none;
+  width: 40px;
+}
+/* Public verification */
+.bf-passport-verify-shell {
+  margin: auto;
+  padding: 28px 18px 60px;
+  width: min(100%, 944px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  animation: rise 0.25s ease-out;
+}
+.bf-passport-brand {
+  text-decoration: none;
+}
+.bf-passport-verify-shell > section {
+  padding: var(--pad);
+  border-radius: var(--radius);
+  background: white;
+  border: 1px solid var(--line);
+}
+.bf-passport-state-card {
+  text-align: center;
+  display: grid;
+  gap: 15px;
+  justify-items: center;
+}
+.bf-passport-state-icon,
+.bf-passport-result-icon,
+.bf-passport-check-icon {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  width: 36px;
+  border-radius: 50%;
+  background: var(--mint);
+  color: var(--teal);
+  font-weight: 750;
+}
+.bf-passport-verify-shell .is-valid {
+  background: linear-gradient(110deg, #e6f8ec, #f6fcf7);
+}
+.bf-passport-verify-shell .is-invalid,
+.is-invalid .bf-passport-status-pill,
+.is-invalid .bf-passport-result-icon,
+.bf-passport-state-icon,
+.is-failed .bf-passport-check-icon {
+  background: #fff0ed;
+  color: var(--red);
+}
+.bf-passport-result-title-row,
+.bf-passport-audit-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin: 8px 0;
+}
+.bf-passport-meta-grid {
+  display: grid;
+  gap: 13px;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  margin-top: 20px;
+}
+.bf-passport-meta-grid > *,
+.bf-passport-override-reason,
+.bf-passport-audit-values > * {
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--paper);
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+.bf-passport-check-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 15px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 16px;
+  font-size: 13px;
+}
+.bf-passport-check-count,
+.bf-passport-brand-chip {
+  font-size: 12px;
+  color: var(--teal);
+}
+.bf-passport-reference-card code {
+  word-break: break-all;
+}
+@media (max-width: 1040px) {
+  .bf-rulebook-management,
+  .bf-brand-asset-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bf-rulebook-management .bf-rulebook-form {
+    position: static;
+    max-height: none;
+  }
+}
+@media (max-width: 880px) {
+  .bf-manager-metrics,
+  .bf-governance-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .bf-contrast-controls,
+  .bf-contrast-thresholds {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .bf-manager-table,
+  .bf-manager-table tbody {
+    display: block;
+  }
+  .bf-manager-table thead {
+    display: none;
+  }
+  .bf-manager-table td,
+  .bf-manager-table td:first-child {
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+  .bf-manager-table td:first-child {
+    grid-column: 1/-1;
+  }
+  .bf-manager-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    border-top: 1px solid var(--line);
+    padding: 16px 4px;
+  }
+  .bf-manager-table td:nth-child(2):before {
+    content: 'Creator · ';
+  }
+  .bf-manager-table td:nth-child(4):before {
+    content: 'Reviewer · ';
+  }
+  .bf-manager-table td:nth-child(5):before {
+    content: 'Updated · ';
+  }
+}
+@media (max-width: 650px) {
+  .bf-manager-actions,
+  .bf-governance-breakdowns,
+  .bf-rulebook-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rule-index {
+    gap: 3px;
+  }
+  .rule-index button {
+    padding: 8px 9px;
+    flex: 1 0 auto;
+    white-space: nowrap;
+    min-height: 42px;
+  }
+  .bf-rulebook-management .bf-rulebook-form,
+  .bf-contrast-analyzer,
+  .bf-accessibility-standards,
+  .bf-rule-box {
+    padding: 13px;
+  }
+  .bf-manager-action {
+    padding: 13px;
+    gap: 12px;
+  }
+  .bf-manager-metric,
+  .bf-governance-metrics article {
+    padding: 13px;
+  }
+  .bf-manager-metric strong {
+    font-size: 29px;
+  }
+  .bf-manager-metric-note {
+    font-size: 11px;
+  }
+  .bf-passport-header-label {
+    font-size: 10px;
+  }
+  .bf-passport-verify-shell {
+    padding: 16px;
+  }
+}
+
+.bf-passport-disclaimer {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+@media (max-width: 620px) {
+  .bf-passport-check-row {
+    grid-template-columns: auto 1fr;
+    gap: 8px 12px;
+  }
+  .bf-passport-check-row > strong {
+    grid-column: 2;
+  }
+}

@@ -1,0 +1,344 @@
+.access {
+  display: grid;
+  grid-template-columns: 51% 1fr;
+  background: #fff;
+  min-height: 100dvh;
+  padding: 20px;
+}
+.poster {
+  position: relative;
+  isolation: isolate;
+  border-radius: 24px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: clamp(32px, 4vw, 76px);
+  background: #fbe7c5 url(/valley.webp) center center / cover no-repeat;
+}
+.poster:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(transparent 54%, #001e1e25 64%, #002321d9 100%);
+}
+.poster .wordmark {
+  font-size: clamp(25px, 2vw, 34px);
+}
+.poster .wordmark img {
+  width: 1.46em;
+}
+.flight {
+  position: absolute;
+  width: 79%;
+  height: auto;
+  left: 0;
+  top: 23%;
+  color: #176053;
+  pointer-events: none;
+}
+.flight-path {
+  animation: trail 18s linear infinite;
+}
+.plane {
+  animation: float 6s ease-in-out infinite;
+  transform-origin: 333px 65px;
+  filter: drop-shadow(0 6px 6px #182e2226);
+}
+@keyframes trail {
+  to {
+    stroke-dashoffset: -132;
+  }
+}
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(2px) rotate(0);
+  }
+  50% {
+    transform: translate(4px, -7px) rotate(-2deg);
+  }
+}
+.poster-text {
+  max-width: 495px;
+  color: #edf7f0;
+  animation: rise 0.5s ease-out;
+}
+.poster-text h2 {
+  font-size: clamp(38px, 4.1vw, 72px);
+  line-height: 1.04;
+  color: #fffdf4;
+  letter-spacing: -0.055em;
+  max-width: 10em;
+}
+.poster-text p {
+  font-size: clamp(15px, 1.1vw, 19px);
+  max-width: 390px;
+  margin-top: 18px;
+}
+.access-panel {
+  display: grid;
+  place-items: center;
+  padding: clamp(36px, 5vw, 100px);
+}
+.entry {
+  width: 100%;
+  max-width: 420px;
+  animation: rise 0.36s ease-out;
+}
+.entry h1 {
+  font-size: clamp(32px, 3vw, 43px);
+  letter-spacing: -0.052em;
+}
+.entry h1 + p {
+  font-size: 15px;
+  color: var(--faint);
+  margin: 9px 0 30px;
+}
+.segmented {
+  background: #f0f3f1;
+  padding: 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-radius: 12px;
+  gap: 4px;
+}
+.segmented button {
+  border: none;
+  background: transparent;
+  min-height: 39px;
+  font-size: 13px;
+  color: var(--faint);
+}
+.segmented button[aria-pressed='true'] {
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 1px 4px #0c302317;
+}
+.role-options,
+.credentials {
+  margin: 24px 0;
+  display: grid;
+  gap: 11px;
+  animation: rise 0.23s ease-out;
+}
+.role {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 17px;
+  gap: 14px;
+  border: 1px solid #d7dfdb;
+  border-radius: 15px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+.role input {
+  opacity: 0;
+  position: absolute;
+}
+.role:focus-within {
+  outline: 3px solid #76bfaa;
+  outline-offset: 2px;
+}
+.role:has(:checked) {
+  background: #eff9f3;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 0.5px var(--teal);
+}
+.role:hover {
+  border-color: #68978a;
+}
+.role strong {
+  font-size: 15px;
+  display: block;
+}
+.role small {
+  font-size: 12px;
+  font-weight: 440;
+  display: block;
+  margin-top: 2px;
+}
+.role .tile {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--low);
+  color: #405e58;
+}
+.tile svg {
+  width: 21px;
+  height: 21px;
+}
+.role:has(:checked) .tile {
+  background: #d1eddf;
+  color: var(--teal);
+}
+.radio {
+  margin-left: auto;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border: 1px solid #becbc6;
+  flex: none;
+}
+.radio svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+}
+.role:has(:checked) .radio {
+  background: var(--teal);
+  color: white;
+  border-color: var(--teal);
+  animation: fade 0.2s ease-out;
+}
+.primary.enter {
+  width: 100%;
+  min-height: 51px;
+  font-size: 15px;
+  border-radius: 12px;
+  gap: 12px;
+}
+.enter svg {
+  transition: transform 0.2s;
+}
+.enter:hover svg:not(.spin) {
+  transform: translateX(3px);
+}
+.credentials {
+  gap: 6px;
+}
+.credentials label {
+  font-size: 14px;
+}
+.credentials input {
+  min-height: 49px;
+}
+.credentials label + label {
+  margin-top: 15px;
+}
+.password {
+  position: relative;
+}
+.password input#password {
+  padding-right: 48px;
+}
+.password button {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+@media (min-width: 881px) and (min-aspect-ratio: 17/10) {
+  .poster {
+    background-position: 50% 47%;
+  }
+  .flight {
+    top: 15%;
+    width: 74%;
+  }
+  .poster-text h2 {
+    font-size: 44px;
+  }
+}
+@media (max-width: 880px) {
+  .access {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+    padding: 12px;
+  }
+  .poster {
+    min-height: clamp(145px, 24vh, 245px);
+    background-position: 50% 56%;
+    padding: 18px;
+    border-radius: 18px;
+  }
+  .poster .wordmark {
+    background: #fffdf2f0;
+    backdrop-filter: blur(8px);
+    padding: 6px 11px 6px 7px;
+    border-radius: 11px;
+    font-size: 18px;
+    gap: 6px;
+  }
+  .poster:before,
+  .poster-text {
+    display: none;
+  }
+  .poster .flight {
+    width: min(70%, 355px);
+    top: 17%;
+    left: 5%;
+  }
+  .access-panel {
+    padding: 34px 16px;
+  }
+  .entry h1 + p {
+    margin: 6px 0 19px;
+  }
+  .role-options {
+    margin: 18px 0;
+  }
+  .role {
+    padding: 13px;
+    gap: 12px;
+  }
+  .role .tile {
+    width: 36px;
+    height: 36px;
+  }
+}
+@media (max-width: 480px) {
+  .access-panel {
+    padding: 24px 8px;
+  }
+  .poster {
+    min-height: clamp(122px, 20vh, 175px);
+    background-position: 50% 51%;
+    padding: 13px;
+  }
+  .poster .flight {
+    top: 31%;
+    left: 10%;
+  }
+  .entry h1 {
+    font-size: 29px;
+  }
+  .entry h1 + p {
+    font-size: 13px;
+  }
+  .role small {
+    font-size: 11.5px;
+  }
+  .role {
+    gap: 9px;
+    padding: 12px 10px;
+  }
+  .role-options {
+    gap: 9px;
+  }
+  .role strong {
+    font-size: 14px;
+  }
+  .role .tile {
+    width: 32px;
+    height: 32px;
+  }
+  .role .tile svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+@media (max-height: 540px) and (max-width: 880px) {
+  .poster {
+    min-height: 86px;
+  }
+  .poster .flight {
+    display: none;
+  }
+}

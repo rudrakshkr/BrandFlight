@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -8,14 +9,15 @@ import { hash } from "bcryptjs";
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
 if (!testDatabaseUrl) {
-  it("API integration suite (set TEST_DATABASE_URL to a separate migrated PostgreSQL database)", { skip: true }, () => {});
+  it(
+    "API integration suite (set TEST_DATABASE_URL to a separate migrated PostgreSQL database)",
+    { skip: true },
+    () => {},
+  );
 } else {
   describe("BrandFlight HTTP API integration", { concurrency: false }, () => {
     const runId = randomUUID().replaceAll("-", "").slice(0, 12);
-    const imageFixture = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/SioAAAAASUVORK5CYII=",
-      "base64",
-    );
+    let imageFixture: Buffer;
     const nativeFetch = globalThis.fetch.bind(globalThis);
     let cloudinaryUploadCount = 0;
     const brandId = `brandflight-test-${runId}`;
@@ -41,11 +43,7 @@ if (!testDatabaseUrl) {
 
     type JsonResult = { response: Response; data: any };
 
-    async function requestJson(
-      path: string,
-      options: RequestInit = {},
-      token?: string,
-    ): Promise<JsonResult> {
+    async function requestJson(path: string, options: RequestInit = {}, token?: string): Promise<JsonResult> {
       const headers = new Headers(options.headers);
       if (token) headers.set("Authorization", `Bearer ${token}`);
       if (options.body !== undefined && !(options.body instanceof FormData)) {
@@ -65,7 +63,8 @@ if (!testDatabaseUrl) {
           assets: { where: { assetType: "PRIMARY_LOGO" }, take: 1 },
         },
       });
-      const { auditConfigHash, createAuditReceiptId, sha256Text } = await import("../src/lib/audit-receipts.js");
+      const { auditConfigHash, createAuditReceiptId, sha256Text } =
+        await import("../src/lib/audit-receipts.js");
       const receiptId = createAuditReceiptId();
       await prisma.auditReceipt.create({
         data: {
@@ -88,15 +87,19 @@ if (!testDatabaseUrl) {
 
     async function createDraft(title: string, content: string, withValidAudit = true) {
       const receiptId = withValidAudit ? await successfulTextReceipt(content) : undefined;
-      const { response, data } = await requestJson("/api/submissions", {
-        method: "POST",
-        body: JSON.stringify({
-          title,
-          contentText: content,
-          brandProfileId: brandId,
-          ...(receiptId ? { textAuditReceiptId: receiptId } : {}),
-        }),
-      }, creatorToken);
+      const { response, data } = await requestJson(
+        "/api/submissions",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            title,
+            contentText: content,
+            brandProfileId: brandId,
+            ...(receiptId ? { textAuditReceiptId: receiptId } : {}),
+          }),
+        },
+        creatorToken,
+      );
       assert.equal(response.status, 201, JSON.stringify(data));
       assert.ok(data.submission?.id);
       createdSubmissionIds.push(data.submission.id);
@@ -104,9 +107,14 @@ if (!testDatabaseUrl) {
     }
 
     before(async () => {
+      imageFixture = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#124b43" } })
+        .png()
+        .toBuffer();
       const existingDatabaseUrl = process.env.DATABASE_URL;
       if (existingDatabaseUrl && existingDatabaseUrl === testDatabaseUrl) {
-        throw new Error("Refusing to run integration tests: TEST_DATABASE_URL must differ from DATABASE_URL in server/.env.");
+        throw new Error(
+          "Refusing to run integration tests: TEST_DATABASE_URL must differ from DATABASE_URL in server/.env.",
+        );
       }
 
       process.env.NODE_ENV = "test";
@@ -123,18 +131,22 @@ if (!testDatabaseUrl) {
       const testUploadStream = (
         _options: unknown,
         callback: (error: Error | null, result?: { secure_url: string; public_id: string }) => void,
-      ) => new Writable({
-        write(_chunk, _encoding, done) { done(); },
-        final(done) {
-          cloudinaryUploadCount += 1;
-          callback(null, {
-            secure_url: `https://res.cloudinary.com/test-cloud/image/upload/${runId}/campaign.png`,
-            public_id: `${runId}/campaign`,
-          });
-          done();
-        },
-      });
-      (cloudinary.uploader as unknown as { upload_stream: typeof testUploadStream }).upload_stream = testUploadStream;
+      ) =>
+        new Writable({
+          write(_chunk, _encoding, done) {
+            done();
+          },
+          final(done) {
+            cloudinaryUploadCount += 1;
+            callback(null, {
+              secure_url: `https://res.cloudinary.com/test-cloud/image/upload/${runId}/campaign.png`,
+              public_id: `${runId}/campaign`,
+            });
+            done();
+          },
+        });
+      (cloudinary.uploader as unknown as { upload_stream: typeof testUploadStream }).upload_stream =
+        testUploadStream;
       globalThis.fetch = (async (input, init) => {
         const url = input instanceof Request ? input.url : String(input);
         if (url.startsWith("https://res.cloudinary.com/test-cloud/image/upload/")) {
@@ -250,11 +262,16 @@ if (!testDatabaseUrl) {
       }
       if (prisma) {
         if (createdSubmissionIds.length) {
+          await prisma.releasePassport.deleteMany({ where: { submissionId: { in: createdSubmissionIds } } });
           await prisma.submission.deleteMany({ where: { id: { in: createdSubmissionIds } } });
         }
         await prisma.auditReceipt.deleteMany({ where: { brandProfileId: brandId } });
         await prisma.brandProfile.deleteMany({ where: { id: brandId } });
-        await prisma.user.deleteMany({ where: { id: { in: [...[creatorId, managerId, reviewerId], ...demoUserIdsCreatedByTest].filter(Boolean) } } });
+        await prisma.user.deleteMany({
+          where: {
+            id: { in: [...[creatorId, managerId, reviewerId], ...demoUserIdsCreatedByTest].filter(Boolean) },
+          },
+        });
         await prisma.$disconnect();
       }
     });
@@ -279,49 +296,123 @@ if (!testDatabaseUrl) {
       }
     });
 
+    it("returns JSON on malformed requests", async () => {
+      const result = await requestJson("/api/audit", { method: "POST", body: "{" }, creatorToken);
+      assert.equal(result.response.status, 400);
+      assert.ok(result.data.error);
+    });
+
+    it("preserves a newer save against stale editor writes", async () => {
+      const draft = await createDraft("Concurrent edits", "Original text", true);
+      const update = (title: string) =>
+        requestJson(
+          `/api/submissions/${draft.id}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ title, expectedUpdatedAt: draft.updatedAt }),
+          },
+          creatorToken,
+        );
+      assert.equal((await update("Latest title")).response.status, 200);
+      assert.equal((await update("Older tab")).response.status, 409);
+    });
+
+    it("rejects outdated campaign versions when submitting or deciding", async () => {
+      const draft = await createDraft("Campaign version", "The new collection is here.", true);
+      const submit = (expectedUpdatedAt: string) =>
+        requestJson(
+          `/api/submissions/${draft.id}/submit`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              changeSummary: "Ready to review the current version.",
+              expectedUpdatedAt,
+            }),
+          },
+          creatorToken,
+        );
+      const outdated = new Date(0).toISOString();
+      assert.equal((await submit(outdated)).response.status, 409);
+      const sent = await submit(draft.updatedAt);
+      assert.equal(sent.response.status, 200, JSON.stringify(sent.data));
+      const decision = await requestJson(
+        `/api/submissions/${draft.id}/review`,
+        {
+          method: "POST",
+          body: JSON.stringify({ status: "APPROVED", expectedUpdatedAt: outdated }),
+        },
+        reviewerToken,
+      );
+      assert.equal(decision.response.status, 409);
+      assert.match(decision.data.error, /newer version/i);
+    });
+
     it("authenticates users and enforces role restrictions", async () => {
       const health = await fetch(`${baseUrl}/api/health`);
       assert.equal(health.status, 200);
-      const { response: creatorMe, data: creatorProfile } = await requestJson("/api/auth/me", {}, creatorToken);
+      const { response: creatorMe, data: creatorProfile } = await requestJson(
+        "/api/auth/me",
+        {},
+        creatorToken,
+      );
       assert.equal(creatorMe.status, 200);
       assert.equal(creatorProfile.user.role, "CREATOR");
 
-      const managerAudit = await requestJson("/api/audit", {
-        method: "POST",
-        body: JSON.stringify({ brandProfileId: brandId, content: "A simple draft." }),
-      }, managerToken);
+      const managerAudit = await requestJson(
+        "/api/audit",
+        {
+          method: "POST",
+          body: JSON.stringify({ brandProfileId: brandId, content: "A simple draft." }),
+        },
+        managerToken,
+      );
       assert.equal(managerAudit.response.status, 403);
 
-      const reviewerAudit = await requestJson("/api/audit", {
-        method: "POST",
-        body: JSON.stringify({ brandProfileId: brandId, content: "A simple draft." }),
-      }, reviewerToken);
+      const reviewerAudit = await requestJson(
+        "/api/audit",
+        {
+          method: "POST",
+          body: JSON.stringify({ brandProfileId: brandId, content: "A simple draft." }),
+        },
+        reviewerToken,
+      );
       assert.equal(reviewerAudit.response.status, 403);
     });
 
     it("runs a text audit and returns a server-issued receipt", async () => {
-      const { response, data } = await requestJson("/api/audit", {
-        method: "POST",
-        body: JSON.stringify({
-          brandProfileId: brandId,
-          content: "Our revolutionary service guarantees 100% better results in 2 days.",
-        }),
-      }, creatorToken);
+      const { response, data } = await requestJson(
+        "/api/audit",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            brandProfileId: brandId,
+            content: "Our revolutionary service guarantees 100% better results in 2 days.",
+          }),
+        },
+        creatorToken,
+      );
       assert.equal(response.status, 200, JSON.stringify(data));
       assert.ok(data.auditReceiptId);
       assert.ok(Array.isArray(data.findings));
-      assert.ok(data.findings.some((finding: { evidence?: string }) => /revolutionary/i.test(finding.evidence ?? "")));
+      assert.ok(
+        data.findings.some((finding: { evidence?: string }) => /revolutionary/i.test(finding.evidence ?? "")),
+      );
       assert.ok(data.findings.some((finding: { category?: string }) => finding.category === "CLAIM"));
       // Gemini is intentionally disabled in this suite; this verifies deterministic checks and receipt creation.
       assert.equal(data.semanticStatus, "unavailable");
     });
 
     it("reports masked text PII categories without returning any reversible values", async () => {
-      const content = "Contact help@example.com or +91 98765 43210. UPI: demo.user@okaxis. PAN: ABCDE1234F. Aadhaar: 2345 6789 0123. Card: 4111 1111 1111 1111. Results improve 95%. Plans start at ₹499 per month.";
-      const { response, data } = await requestJson("/api/audit", {
-        method: "POST",
-        body: JSON.stringify({ brandProfileId: brandId, content }),
-      }, creatorToken);
+      const content =
+        "Contact help@example.com or +91 98765 43210. UPI: demo.user@okaxis. PAN: ABCDE1234F. Aadhaar: 2345 6789 0123. Card: 4111 1111 1111 1111. Results improve 95%. Plans start at ₹499 per month.";
+      const { response, data } = await requestJson(
+        "/api/audit",
+        {
+          method: "POST",
+          body: JSON.stringify({ brandProfileId: brandId, content }),
+        },
+        creatorToken,
+      );
 
       assert.equal(response.status, 200, JSON.stringify(data));
       assert.deepEqual(
@@ -335,7 +426,11 @@ if (!testDatabaseUrl) {
       const numericClaims = data.findings
         .filter((finding: { ruleCode?: string }) => finding.ruleCode === "CLAIM-01")
         .map((finding: { evidence: string }) => finding.evidence);
-      assert.deepEqual(numericClaims, ["95%"], "PII digit fragments must not become numerical-claim findings");
+      assert.deepEqual(
+        numericClaims,
+        ["95%"],
+        "PII digit fragments must not become numerical-claim findings",
+      );
     });
 
     it("re-audits a saved draft image after an alt-text-only edit without uploading it again", async () => {
@@ -369,18 +464,26 @@ if (!testDatabaseUrl) {
       assert.equal(firstAudit.image.format, "png");
       assert.equal(cloudinaryUploadCount, 1);
 
-      const draft = await createDraft("Saved image re-audit test", "The campaign introduces a new product.", true);
-      const { response: attachResponse, data: attachData } = await requestJson(`/api/submissions/${draft.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          imageName: firstAudit.image.name,
-          imageAltText: originalAltText,
-          imageUrl: firstAudit.asset.secureUrl,
-          imagePublicId: firstAudit.asset.publicId,
-          imageAuditReceiptId: firstAudit.auditReceiptId,
-          imageAuditData: firstAudit,
-        }),
-      }, creatorToken);
+      const draft = await createDraft(
+        "Saved image re-audit test",
+        "The campaign introduces a new product.",
+        true,
+      );
+      const { response: attachResponse, data: attachData } = await requestJson(
+        `/api/submissions/${draft.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            imageName: firstAudit.image.name,
+            imageAltText: originalAltText,
+            imageUrl: firstAudit.asset.secureUrl,
+            imagePublicId: firstAudit.asset.publicId,
+            imageAuditReceiptId: firstAudit.auditReceiptId,
+            imageAuditData: firstAudit,
+          }),
+        },
+        creatorToken,
+      );
       assert.equal(attachResponse.status, 200, JSON.stringify(attachData));
 
       const updatedAltText = "Blue product launch banner with a headline and call to action";
@@ -401,19 +504,27 @@ if (!testDatabaseUrl) {
       assert.notEqual(reAudit.auditReceiptId, firstAudit.auditReceiptId);
       assert.equal(reAudit.asset.publicId, firstAudit.asset.publicId);
       assert.equal(reAudit.asset.secureUrl, firstAudit.asset.secureUrl);
-      assert.equal(cloudinaryUploadCount, uploadCountBeforeReuse, "Re-auditing a saved image must not upload a duplicate asset.");
+      assert.equal(
+        cloudinaryUploadCount,
+        uploadCountBeforeReuse,
+        "Re-auditing a saved image must not upload a duplicate asset.",
+      );
 
-      const { response: updateResponse, data: updateData } = await requestJson(`/api/submissions/${draft.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          imageName: reAudit.image.name,
-          imageAltText: updatedAltText,
-          imageUrl: reAudit.asset.secureUrl,
-          imagePublicId: reAudit.asset.publicId,
-          imageAuditReceiptId: reAudit.auditReceiptId,
-          imageAuditData: reAudit,
-        }),
-      }, creatorToken);
+      const { response: updateResponse, data: updateData } = await requestJson(
+        `/api/submissions/${draft.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            imageName: reAudit.image.name,
+            imageAltText: updatedAltText,
+            imageUrl: reAudit.asset.secureUrl,
+            imagePublicId: reAudit.asset.publicId,
+            imageAuditReceiptId: reAudit.auditReceiptId,
+            imageAuditData: reAudit,
+          }),
+        },
+        creatorToken,
+      );
       assert.equal(updateResponse.status, 200, JSON.stringify(updateData));
       assert.equal(updateData.submission.imageAltText, updatedAltText);
       assert.equal(updateData.submission.imageAuditReceiptId, reAudit.auditReceiptId);
@@ -426,112 +537,187 @@ if (!testDatabaseUrl) {
       assert.equal(draft.revisions.length, 1);
 
       const changedCopy = "The workspace guarantees 100% better productivity.";
-      const { response: patchResponse, data: patchData } = await requestJson(`/api/submissions/${draft.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ contentText: changedCopy }),
-      }, creatorToken);
+      const { response: patchResponse, data: patchData } = await requestJson(
+        `/api/submissions/${draft.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ contentText: changedCopy }),
+        },
+        creatorToken,
+      );
       assert.equal(patchResponse.status, 200, JSON.stringify(patchData));
       assert.equal(patchData.submission.contentText, changedCopy);
       assert.equal(patchData.submission.textAuditReceiptId, null);
       assert.equal(patchData.submission.revisions.length, 2);
 
-      const { response: submitResponse, data: submitData } = await requestJson(`/api/submissions/${draft.id}/submit`, {
-        method: "POST",
-        body: JSON.stringify({ changeSummary: "Updated the copy and checked the latest campaign details." }),
-      }, creatorToken);
+      const { response: submitResponse, data: submitData } = await requestJson(
+        `/api/submissions/${draft.id}/submit`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            changeSummary: "Updated the copy and checked the latest campaign details.",
+          }),
+        },
+        creatorToken,
+      );
       assert.equal(submitResponse.status, 409);
       assert.match(submitData.error, /text audit is missing or stale/i);
 
-      const { response: readResponse, data: readData } = await requestJson(`/api/submissions/${draft.id}`, {}, creatorToken);
+      const { response: readResponse, data: readData } = await requestJson(
+        `/api/submissions/${draft.id}`,
+        {},
+        creatorToken,
+      );
       assert.equal(readResponse.status, 200);
       assert.equal(readData.submission.contentText, changedCopy);
     });
 
     it("persists discussion comments and creator override requests", async () => {
       const draft = await createDraft("Discussion test", "This campaign copy is being reviewed.", false);
-      const commentBodies = [
-        "Please review the source wording before publication.",
-      ];
+      const commentBodies = ["Please review the source wording before publication."];
       for (const body of commentBodies) {
-        const { response, data } = await requestJson(`/api/submissions/${draft.id}/comments`, {
-          method: "POST",
-          body: JSON.stringify({ body }),
-        }, creatorToken);
+        const { response, data } = await requestJson(
+          `/api/submissions/${draft.id}/comments`,
+          {
+            method: "POST",
+            body: JSON.stringify({ body }),
+          },
+          creatorToken,
+        );
         assert.equal(response.status, 201, JSON.stringify(data));
         assert.equal(data.comment.body, body);
         assert.equal(data.comment.overrideReasonCategory, null);
       }
 
-      const overrideBody = "OVERRIDE REQUEST\nRule(s): TERM-01\nFinding: Contextual terminology\nFlagged evidence: revolutionary\nCreator justification: This is a direct quotation in an educational campaign and is not a product performance promise.";
-      const { response: missingCategoryResponse } = await requestJson(`/api/submissions/${draft.id}/comments`, {
-        method: "POST",
-        body: JSON.stringify({ body: overrideBody }),
-      }, creatorToken);
+      const overrideBody =
+        "OVERRIDE REQUEST\nRule(s): TERM-01\nFinding: Contextual terminology\nFlagged evidence: revolutionary\nCreator justification: This is a direct quotation in an educational campaign and is not a product performance promise.";
+      const { response: missingCategoryResponse } = await requestJson(
+        `/api/submissions/${draft.id}/comments`,
+        {
+          method: "POST",
+          body: JSON.stringify({ body: overrideBody }),
+        },
+        creatorToken,
+      );
       assert.equal(missingCategoryResponse.status, 400);
 
-      const { response: invalidCategoryResponse } = await requestJson(`/api/submissions/${draft.id}/comments`, {
-        method: "POST",
-        body: JSON.stringify({ body: overrideBody, overrideReasonCategory: "OTHER" }),
-      }, creatorToken);
+      const { response: invalidCategoryResponse } = await requestJson(
+        `/api/submissions/${draft.id}/comments`,
+        {
+          method: "POST",
+          body: JSON.stringify({ body: overrideBody, overrideReasonCategory: "OTHER" }),
+        },
+        creatorToken,
+      );
       assert.equal(invalidCategoryResponse.status, 400);
 
-      const { response: overrideResponse, data: overrideData } = await requestJson(`/api/submissions/${draft.id}/comments`, {
-        method: "POST",
-        body: JSON.stringify({ body: overrideBody, overrideReasonCategory: "RULE_UNCLEAR" }),
-      }, creatorToken);
+      const { response: overrideResponse, data: overrideData } = await requestJson(
+        `/api/submissions/${draft.id}/comments`,
+        {
+          method: "POST",
+          body: JSON.stringify({ body: overrideBody, overrideReasonCategory: "RULE_UNCLEAR" }),
+        },
+        creatorToken,
+      );
       assert.equal(overrideResponse.status, 201, JSON.stringify(overrideData));
       assert.equal(overrideData.comment.overrideReasonCategory, "RULE_UNCLEAR");
       const { response, data } = await requestJson(`/api/submissions/${draft.id}`, {}, creatorToken);
       assert.equal(response.status, 200);
       assert.equal(data.submission.comments.length, 2);
-      assert.ok(data.submission.comments.some((comment: { body: string }) => comment.body.startsWith("OVERRIDE REQUEST")));
+      assert.ok(
+        data.submission.comments.some((comment: { body: string }) =>
+          comment.body.startsWith("OVERRIDE REQUEST"),
+        ),
+      );
     });
 
     it("records reviewer decisions on creator override requests without changing campaign status", async () => {
-      const draft = await createDraft("Override decision test", "The workspace helps teams coordinate projects.", true);
-      const { response: submitResponse, data: submitData } = await requestJson(`/api/submissions/${draft.id}/submit`, {
-        method: "POST",
-        body: JSON.stringify({ changeSummary: "Please review this campaign context and its supporting source material." }),
-      }, creatorToken);
+      const draft = await createDraft(
+        "Override decision test",
+        "The workspace helps teams coordinate projects.",
+        true,
+      );
+      const { response: submitResponse, data: submitData } = await requestJson(
+        `/api/submissions/${draft.id}/submit`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            changeSummary: "Please review this campaign context and its supporting source material.",
+          }),
+        },
+        creatorToken,
+      );
       assert.equal(submitResponse.status, 200, JSON.stringify(submitData));
       assert.equal(submitData.submission.status, "IN_REVIEW");
 
-      const requestBody = "OVERRIDE REQUEST\nRule(s): TERM-01\nFinding: Contextual terminology\nFlagged evidence: revolutionary\nCreator justification: The term appears in a direct quotation and is not presented as a product claim.";
-      const { response: requestResponse, data: requestData } = await requestJson(`/api/submissions/${draft.id}/comments`, {
-        method: "POST",
-        body: JSON.stringify({ body: requestBody, overrideReasonCategory: "CHANNEL_EXCEPTION" }),
-      }, creatorToken);
+      const requestBody =
+        "OVERRIDE REQUEST\nRule(s): TERM-01\nFinding: Contextual terminology\nFlagged evidence: revolutionary\nCreator justification: The term appears in a direct quotation and is not presented as a product claim.";
+      const { response: requestResponse, data: requestData } = await requestJson(
+        `/api/submissions/${draft.id}/comments`,
+        {
+          method: "POST",
+          body: JSON.stringify({ body: requestBody, overrideReasonCategory: "CHANNEL_EXCEPTION" }),
+        },
+        creatorToken,
+      );
       assert.equal(requestResponse.status, 201, JSON.stringify(requestData));
 
-      const decisionNote = "The contextual use is supported by the cited source and is not a product performance promise.";
+      const decisionNote =
+        "The contextual use is supported by the cited source and is not a product performance promise.";
       const decisionPath = `/api/submissions/${draft.id}/override-requests/${requestData.comment.id}/decision`;
-      const { response: creatorDecisionResponse } = await requestJson(decisionPath, {
-        method: "POST",
-        body: JSON.stringify({ decision: "ACCEPTED", note: "The creator cannot decide their own override request." }),
-      }, creatorToken);
+      const { response: creatorDecisionResponse } = await requestJson(
+        decisionPath,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            decision: "ACCEPTED",
+            note: "The creator cannot decide their own override request.",
+          }),
+        },
+        creatorToken,
+      );
       assert.equal(creatorDecisionResponse.status, 403);
 
-      const { response: decisionResponse, data: decisionData } = await requestJson(decisionPath, {
-        method: "POST",
-        body: JSON.stringify({ decision: "ACCEPTED", note: decisionNote }),
-      }, reviewerToken);
+      const { response: decisionResponse, data: decisionData } = await requestJson(
+        decisionPath,
+        {
+          method: "POST",
+          body: JSON.stringify({ decision: "ACCEPTED", note: decisionNote }),
+        },
+        reviewerToken,
+      );
       assert.equal(decisionResponse.status, 201, JSON.stringify(decisionData));
       assert.match(decisionData.comment.body, /Decision: ACCEPTED/);
       assert.match(decisionData.comment.body, new RegExp(`Request ID: ${requestData.comment.id}`));
       assert.equal(decisionData.comment.body.includes(decisionNote), true);
 
-      const { response: duplicateResponse, data: duplicateData } = await requestJson(decisionPath, {
-        method: "POST",
-        body: JSON.stringify({ decision: "REJECTED", note: "A different reviewer interpretation should not replace the first decision." }),
-      }, managerToken);
+      const { response: duplicateResponse, data: duplicateData } = await requestJson(
+        decisionPath,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            decision: "REJECTED",
+            note: "A different reviewer interpretation should not replace the first decision.",
+          }),
+        },
+        managerToken,
+      );
       assert.equal(duplicateResponse.status, 409, JSON.stringify(duplicateData));
 
-      const { response: readResponse, data: readData } = await requestJson(`/api/submissions/${draft.id}`, {}, creatorToken);
+      const { response: readResponse, data: readData } = await requestJson(
+        `/api/submissions/${draft.id}`,
+        {},
+        creatorToken,
+      );
       assert.equal(readResponse.status, 200);
       assert.equal(readData.submission.status, "IN_REVIEW");
-      assert.ok(readData.submission.comments.some((comment: { body: string }) =>
-        comment.body.includes(`Request ID: ${requestData.comment.id}`) && comment.body.includes("Decision: ACCEPTED"),
-      ));
+      assert.ok(
+        readData.submission.comments.some(
+          (comment: { body: string }) =>
+            comment.body.includes(`Request ID: ${requestData.comment.id}`) &&
+            comment.body.includes("Decision: ACCEPTED"),
+        ),
+      );
     });
 
     it("restricts aggregate override governance insights to managers", async () => {
@@ -543,11 +729,21 @@ if (!testDatabaseUrl) {
       assert.equal(baselineResponse.status, 200, JSON.stringify(baselineData));
       const baseline = baselineData.insights;
 
-      const draft = await createDraft("Governance insights test", "The workspace helps teams coordinate projects.", true);
-      const { response: submitResponse, data: submitData } = await requestJson(`/api/submissions/${draft.id}/submit`, {
-        method: "POST",
-        body: JSON.stringify({ changeSummary: "Please review the campaign context and the cited rule references." }),
-      }, creatorToken);
+      const draft = await createDraft(
+        "Governance insights test",
+        "The workspace helps teams coordinate projects.",
+        true,
+      );
+      const { response: submitResponse, data: submitData } = await requestJson(
+        `/api/submissions/${draft.id}/submit`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            changeSummary: "Please review the campaign context and the cited rule references.",
+          }),
+        },
+        creatorToken,
+      );
       assert.equal(submitResponse.status, 200, JSON.stringify(submitData));
 
       const createOverrideRequest = async (category: string, ruleCodes: string, note: string) => {
@@ -557,10 +753,14 @@ if (!testDatabaseUrl) {
           "Finding: Governance insights test finding",
           `Creator justification: ${note}`,
         ].join("\n");
-        const result = await requestJson(`/api/submissions/${draft.id}/comments`, {
-          method: "POST",
-          body: JSON.stringify({ body, overrideReasonCategory: category }),
-        }, creatorToken);
+        const result = await requestJson(
+          `/api/submissions/${draft.id}/comments`,
+          {
+            method: "POST",
+            body: JSON.stringify({ body, overrideReasonCategory: category }),
+          },
+          creatorToken,
+        );
         assert.equal(result.response.status, 201, JSON.stringify(result.data));
         return result.data.comment.id as string;
       };
@@ -582,17 +782,31 @@ if (!testDatabaseUrl) {
       );
 
       const acceptedPath = `/api/submissions/${draft.id}/override-requests/${acceptedRequestId}/decision`;
-      const { response: acceptedResponse } = await requestJson(acceptedPath, {
-        method: "POST",
-        body: JSON.stringify({ decision: "ACCEPTED", note: "The supplied context supports this acknowledgement." }),
-      }, reviewerToken);
+      const { response: acceptedResponse } = await requestJson(
+        acceptedPath,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            decision: "ACCEPTED",
+            note: "The supplied context supports this acknowledgement.",
+          }),
+        },
+        reviewerToken,
+      );
       assert.equal(acceptedResponse.status, 201);
 
       const rejectedPath = `/api/submissions/${draft.id}/override-requests/${rejectedRequestId}/decision`;
-      const { response: rejectedResponse } = await requestJson(rejectedPath, {
-        method: "POST",
-        body: JSON.stringify({ decision: "REJECTED", note: "The rule still applies to this campaign placement." }),
-      }, managerToken);
+      const { response: rejectedResponse } = await requestJson(
+        rejectedPath,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            decision: "REJECTED",
+            note: "The rule still applies to this campaign placement.",
+          }),
+        },
+        managerToken,
+      );
       assert.equal(rejectedResponse.status, 201);
 
       const { response: creatorResponse } = await requestJson(
@@ -627,7 +841,8 @@ if (!testDatabaseUrl) {
       );
       assert.equal(
         insights.categories.find((item: { category: string }) => item.category === "FALSE_POSITIVE").total,
-        baseline.categories.find((item: { category: string }) => item.category === "FALSE_POSITIVE").total + 1,
+        baseline.categories.find((item: { category: string }) => item.category === "FALSE_POSITIVE").total +
+          1,
       );
       assert.equal(JSON.stringify(insights).includes("The rule boundary is unclear"), false);
       assert.equal(JSON.stringify(insights).includes("The supplied context supports"), false);
@@ -636,60 +851,108 @@ if (!testDatabaseUrl) {
     it("requires a reason for changes, records review history, supports resubmission, and approves", async () => {
       const copy = "The workspace helps teams coordinate projects.";
       const draft = await createDraft("Review workflow test", copy, true);
-      const { response: submitResponse, data: submitData } = await requestJson(`/api/submissions/${draft.id}/submit`, {
-        method: "POST",
-        body: JSON.stringify({ changeSummary: "Updated the copy and checked the latest campaign details." }),
-      }, creatorToken);
+      const { response: submitResponse, data: submitData } = await requestJson(
+        `/api/submissions/${draft.id}/submit`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            changeSummary: "Updated the copy and checked the latest campaign details.",
+          }),
+        },
+        creatorToken,
+      );
       assert.equal(submitResponse.status, 200, JSON.stringify(submitData));
       assert.equal(submitData.submission.status, "IN_REVIEW");
-      assert.ok(submitData.submission.comments.some((comment: { body: string }) =>
-        comment.body.startsWith("CREATOR UPDATE\nUpdated the copy"),
-      ));
+      assert.ok(
+        submitData.submission.comments.some((comment: { body: string }) =>
+          comment.body.startsWith("CREATOR UPDATE\nUpdated the copy"),
+        ),
+      );
 
-      const { response: emptyReasonResponse, data: emptyReasonData } = await requestJson(`/api/submissions/${draft.id}/review`, {
-        method: "POST",
-        body: JSON.stringify({ status: "CHANGES_REQUESTED", note: "   " }),
-      }, reviewerToken);
+      const { response: emptyReasonResponse, data: emptyReasonData } = await requestJson(
+        `/api/submissions/${draft.id}/review`,
+        {
+          method: "POST",
+          body: JSON.stringify({ status: "CHANGES_REQUESTED", note: "   " }),
+        },
+        reviewerToken,
+      );
       assert.equal(emptyReasonResponse.status, 400);
       assert.match(emptyReasonData.error, /at least 10 characters/i);
 
-      const reason = "Please remove the unsupported performance claim and explain the source for the statistic.";
-      const { response: changeResponse, data: changeData } = await requestJson(`/api/submissions/${draft.id}/review`, {
-        method: "POST",
-        body: JSON.stringify({ status: "CHANGES_REQUESTED", note: reason }),
-      }, reviewerToken);
+      const reason =
+        "Please remove the unsupported performance claim and explain the source for the statistic.";
+      const { response: changeResponse, data: changeData } = await requestJson(
+        `/api/submissions/${draft.id}/review`,
+        {
+          method: "POST",
+          body: JSON.stringify({ status: "CHANGES_REQUESTED", note: reason }),
+        },
+        reviewerToken,
+      );
       assert.equal(changeResponse.status, 200, JSON.stringify(changeData));
       assert.equal(changeData.submission.status, "CHANGES_REQUESTED");
-      assert.ok(changeData.submission.comments.some((comment: { body: string }) => comment.body === `CHANGE REQUEST\n${reason}`));
+      assert.ok(
+        changeData.submission.comments.some(
+          (comment: { body: string }) => comment.body === `CHANGE REQUEST\n${reason}`,
+        ),
+      );
 
       const changedCopy = "The workspace supports teams as they coordinate projects.";
       const refreshedReceiptId = await successfulTextReceipt(changedCopy);
-      const { response: updateResponse, data: updateData } = await requestJson(`/api/submissions/${draft.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ contentText: changedCopy, textAuditReceiptId: refreshedReceiptId }),
-      }, creatorToken);
+      const { response: updateResponse, data: updateData } = await requestJson(
+        `/api/submissions/${draft.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ contentText: changedCopy, textAuditReceiptId: refreshedReceiptId }),
+        },
+        creatorToken,
+      );
       assert.equal(updateResponse.status, 200, JSON.stringify(updateData));
       assert.equal(updateData.submission.textAuditReceiptId, refreshedReceiptId);
 
-      const { response: resubmitResponse, data: resubmitData } = await requestJson(`/api/submissions/${draft.id}/submit`, {
-        method: "POST",
-        body: JSON.stringify({ changeSummary: "Updated the copy and checked the latest campaign details." }),
-      }, creatorToken);
+      const { response: resubmitResponse, data: resubmitData } = await requestJson(
+        `/api/submissions/${draft.id}/submit`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            changeSummary: "Updated the copy and checked the latest campaign details.",
+          }),
+        },
+        creatorToken,
+      );
       assert.equal(resubmitResponse.status, 200, JSON.stringify(resubmitData));
       assert.equal(resubmitData.submission.status, "IN_REVIEW");
 
-      const { response: approveResponse, data: approveData } = await requestJson(`/api/submissions/${draft.id}/review`, {
-        method: "POST",
-        body: JSON.stringify({ status: "APPROVED", note: "Approved after the claim was corrected." }),
-      }, reviewerToken);
+      const { response: approveResponse, data: approveData } = await requestJson(
+        `/api/submissions/${draft.id}/review`,
+        {
+          method: "POST",
+          body: JSON.stringify({ status: "APPROVED", note: "Approved after the claim was corrected." }),
+        },
+        reviewerToken,
+      );
       assert.equal(approveResponse.status, 200, JSON.stringify(approveData));
       assert.equal(approveData.submission.status, "APPROVED");
+      const { data: report } = await requestJson(
+        `/api/submissions/passport/${approveData.submission.releasePassport.id}/verify`,
+      );
+      assert.equal(report.valid, true);
+      const duplicate = await requestJson(
+        `/api/submissions/${draft.id}/review`,
+        { method: "POST", body: JSON.stringify({ status: "APPROVED" }) },
+        managerToken,
+      );
+      assert.equal(duplicate.response.status, 409);
       assert.ok(approveData.submission.revisions.length >= 2);
 
-      const { response: historyResponse, data: historyData } = await requestJson("/api/submissions?scope=approved", {}, reviewerToken);
+      const { response: historyResponse, data: historyData } = await requestJson(
+        "/api/submissions?scope=approved",
+        {},
+        reviewerToken,
+      );
       assert.equal(historyResponse.status, 200, JSON.stringify(historyData));
       assert.ok(historyData.submissions.some((item: { id: string }) => item.id === draft.id));
     });
-
   });
 }

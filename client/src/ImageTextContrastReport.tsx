@@ -34,22 +34,15 @@ export default function ImageTextContrastReport({ analysis }: Props) {
   if (!analysis) return null
 
   const hasLegacyEstimates = analysis.regions.some(
-    (region) =>
-      region.measurement !== 'PIXEL_SAMPLE' &&
-      region.measurement !== 'MANUAL_REVIEW',
+    (region) => region.measurement !== 'PIXEL_SAMPLE' && region.measurement !== 'MANUAL_REVIEW',
   )
 
-  const passed = analysis.regions.filter(
-    (region) => region.evaluation === 'PIXEL_PASS',
-  ).length
+  const passed = analysis.regions.filter((region) => region.evaluation === 'PIXEL_PASS').length
 
-  const failed = analysis.regions.filter(
-    (region) => region.evaluation === 'PIXEL_FAIL',
-  ).length
+  const failed = analysis.regions.filter((region) => region.evaluation === 'PIXEL_FAIL').length
 
   const manual = analysis.regions.filter(
-    (region) => !hasLegacyEstimates &&
-      region.evaluation === 'MANUAL_REVIEW',
+    (region) => !hasLegacyEstimates && region.evaluation === 'MANUAL_REVIEW',
   ).length
 
   const statusLabel = hasLegacyEstimates
@@ -110,9 +103,7 @@ export default function ImageTextContrastReport({ analysis }: Props) {
             return (
               <article
                 className={`bf-image-text-contrast-region ${
-                  region.measurement
-                    ? region.evaluation.toLowerCase()
-                    : 'manual_review'
+                  region.measurement ? region.evaluation.toLowerCase() : 'manual_review'
                 }`}
                 key={`${region.location}-${index}`}
               >
@@ -120,26 +111,21 @@ export default function ImageTextContrastReport({ analysis }: Props) {
                   <div>
                     <strong>{ROLE_LABELS[region.role] ?? 'Text region'}</strong>
                     <small>
-                      {region.location || 'Unspecified location'} · {region.confidence.toLowerCase()} confidence
+                      {region.location || 'Unspecified location'} · {region.confidence.toLowerCase()}{' '}
+                      confidence
                     </small>
                   </div>
 
                   <span
                     className={`bf-image-text-contrast-verdict ${
-                      region.measurement
-                        ? region.evaluation.toLowerCase()
-                        : 'manual_review'
+                      region.measurement ? region.evaluation.toLowerCase() : 'manual_review'
                     }`}
                   >
                     {verdict}
                   </span>
                 </div>
 
-                {region.text && (
-                  <p className="bf-image-text-contrast-excerpt">
-                    “{region.text}”
-                  </p>
-                )}
+                {region.text && <p className="bf-image-text-contrast-excerpt">“{region.text}”</p>}
 
                 <div className="bf-image-text-colour-pair">
                   <span>
@@ -159,10 +145,7 @@ export default function ImageTextContrastReport({ analysis }: Props) {
                       }}
                     />
                     <small>Background</small>
-                    <code>
-                      {region.backgroundHex ||
-                        region.backgroundType.toLowerCase()}
-                    </code>
+                    <code>{region.backgroundHex || region.backgroundType.toLowerCase()}</code>
                   </span>
 
                   <strong>
@@ -191,8 +174,7 @@ export default function ImageTextContrastReport({ analysis }: Props) {
 
                 {region.recommendedForeground && (
                   <p className="bf-image-text-contrast-recommendation">
-                    Suggested text colour:{' '}
-                    <code>{region.recommendedForeground}</code>
+                    Suggested text colour: <code>{region.recommendedForeground}</code>
                   </p>
                 )}
 

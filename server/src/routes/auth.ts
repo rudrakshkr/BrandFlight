@@ -2,15 +2,19 @@ import { Router } from "express";
 import { compare } from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma.js";
-import { requireAuth } from "../middleware/auth.js";
+import { requireAuth, type AuthenticatedUser } from "../middleware/auth.js";
 
 export const authRouter = Router();
+const SESSION_SECONDS = 8 * 60 * 60;
+
+function createSession({ id, name, email, role }: AuthenticatedUser, secret: string) {
+  const token = jwt.sign({}, secret, { subject: id, expiresIn: SESSION_SECONDS });
+  return { token, expiresIn: SESSION_SECONDS, user: { id, name, email, role } };
+}
 
 authRouter.post("/login", async (req, res) => {
-  const email =
-    typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-  const password =
-    typeof req.body?.password === "string" ? req.body.password : "";
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
 
   if (!email || !password) {
     return res.status(400).json({ error: "Email and password are required." });
@@ -29,22 +33,7 @@ authRouter.post("/login", async (req, res) => {
       return res.status(401).json({ error: "Invalid email or password." });
     }
 
-    const token = jwt.sign(
-      {},
-      secret,
-      { subject: user.id, expiresIn: "8h" },
-    );
-
-    return res.json({
-      token,
-      expiresIn: 28800,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      },
-    });
+    return res.json(createSession(user, secret));
   } catch {
     console.error("Login failed.");
     return res.status(500).json({ error: "Unable to complete login." });
@@ -91,18 +80,7 @@ authRouter.post("/demo-login", async (req, res) => {
       });
     }
 
-    const token = jwt.sign({}, secret, { subject: user.id, expiresIn: "8h" });
-    return res.json({
-      token,
-      expiresIn: 28800,
-      demo: true,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      },
-    });
+    return res.json({ ...createSession(user, secret), demo: true });
   } catch {
     console.error("Demo login failed.");
     return res.status(500).json({ error: "Unable to open the requested demo role." });

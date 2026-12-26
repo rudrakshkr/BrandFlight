@@ -1,10 +1,5 @@
 import { useMemo, useState } from 'react'
-import {
-  contrastRatio,
-  isHexColor,
-  normalizeHex,
-  recommendClosestPaletteSwatch,
-} from './lib/wcagContrast'
+import { contrastRatio, isHexColor, normalizeHex, recommendClosestPaletteSwatch } from './lib/wcagContrast'
 
 interface Props {
   colors: string[]
@@ -19,16 +14,20 @@ const THRESHOLDS = [
 ] as const
 
 export default function BrandContrastAnalyzer({ colors }: Props) {
-  const palette = useMemo(
-    () => [...new Set(colors.filter(isHexColor).map(normalizeHex))],
-    [colors],
-  )
+  const palette = useMemo(() => [...new Set(colors.filter(isHexColor).map(normalizeHex))], [colors])
   const [selectedForeground, setSelectedForeground] = useState<string | null>(null)
   const [selectedBackground, setSelectedBackground] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState('')
   const foreground = selectedForeground ?? palette[0] ?? '#17262A'
-  const background = selectedBackground ?? palette[palette.length - 1] ?? '#FFFFFF'
+  const defaultBackground = useMemo(() => {
+    const base = palette[0] ?? '#17262A'
+    const candidates = palette.length > 1 ? palette : ['#FFFFFF', '#000000']
+    return candidates.reduce((best, next) =>
+      (contrastRatio(base, next) ?? 0) > (contrastRatio(base, best) ?? 0) ? next : best,
+    )
+  }, [palette])
+  const background = selectedBackground ?? defaultBackground
   const foregroundIsValid = isHexColor(foreground)
   const backgroundIsValid = isHexColor(background)
   const pairIsValid = foregroundIsValid && backgroundIsValid
@@ -37,9 +36,10 @@ export default function BrandContrastAnalyzer({ colors }: Props) {
   const ratio = pairIsValid ? contrastRatio(foreground, background) : null
 
   const paletteRecommendation = useMemo(
-    () => ratio !== null && ratio < 4.5
-      ? recommendClosestPaletteSwatch(foreground, background, palette, 4.5)
-      : null,
+    () =>
+      ratio !== null && ratio < 4.5
+        ? recommendClosestPaletteSwatch(foreground, background, palette, 4.5)
+        : null,
     [foreground, background, palette, ratio],
   )
 
@@ -74,7 +74,10 @@ export default function BrandContrastAnalyzer({ colors }: Props) {
         <div>
           <span className="bf-contrast-eyebrow">ACCESSIBILITY · WCAG 2.1</span>
           <h3 id="bf-contrast-title">Brand colour contrast</h3>
-          <p>Choose approved brand colours or enter custom hex values. Recommendations are always selected from the approved palette.</p>
+          <p>
+            Choose approved brand colours or enter custom hex values. Recommendations are always selected from
+            the approved palette.
+          </p>
         </div>
         <span className="bf-contrast-count">{palette.length} palette colours</span>
       </div>
@@ -84,14 +87,22 @@ export default function BrandContrastAnalyzer({ colors }: Props) {
           <span className="bf-contrast-control-title">Text / foreground colour</span>
           <div className="bf-contrast-control-fields">
             <div className="bf-contrast-select-wrap">
-              <i className="bf-contrast-swatch" style={{ backgroundColor: previewForeground }} aria-hidden="true" />
+              <i
+                className="bf-contrast-swatch"
+                style={{ backgroundColor: previewForeground }}
+                aria-hidden="true"
+              />
               <select
                 aria-label="Choose foreground colour from saved palette"
                 value={palette.includes(normalizeHex(foreground)) ? normalizeHex(foreground) : ''}
                 onChange={(event) => selectForeground(event.target.value)}
               >
                 <option value="">Choose saved colour</option>
-                {palette.map((color) => <option key={color} value={color}>{color}</option>)}
+                {palette.map((color) => (
+                  <option key={color} value={color}>
+                    {color}
+                  </option>
+                ))}
               </select>
             </div>
             <input
@@ -108,21 +119,33 @@ export default function BrandContrastAnalyzer({ colors }: Props) {
               inputMode="text"
             />
           </div>
-          {!foregroundIsValid && <small className="bf-contrast-field-error" role="status">Enter a valid hex code in #RRGGBB format.</small>}
+          {!foregroundIsValid && (
+            <small className="bf-contrast-field-error" role="status">
+              Enter a valid hex code in #RRGGBB format.
+            </small>
+          )}
         </div>
 
         <div className="bf-contrast-control">
           <span className="bf-contrast-control-title">Background colour</span>
           <div className="bf-contrast-control-fields">
             <div className="bf-contrast-select-wrap">
-              <i className="bf-contrast-swatch" style={{ backgroundColor: previewBackground }} aria-hidden="true" />
+              <i
+                className="bf-contrast-swatch"
+                style={{ backgroundColor: previewBackground }}
+                aria-hidden="true"
+              />
               <select
                 aria-label="Choose background colour from saved palette"
                 value={palette.includes(normalizeHex(background)) ? normalizeHex(background) : ''}
                 onChange={(event) => selectBackground(event.target.value)}
               >
                 <option value="">Choose saved colour</option>
-                {palette.map((color) => <option key={color} value={color}>{color}</option>)}
+                {palette.map((color) => (
+                  <option key={color} value={color}>
+                    {color}
+                  </option>
+                ))}
               </select>
             </div>
             <input
@@ -139,15 +162,25 @@ export default function BrandContrastAnalyzer({ colors }: Props) {
               inputMode="text"
             />
           </div>
-          {!backgroundIsValid && <small className="bf-contrast-field-error" role="status">Enter a valid hex code in #RRGGBB format.</small>}
+          {!backgroundIsValid && (
+            <small className="bf-contrast-field-error" role="status">
+              Enter a valid hex code in #RRGGBB format.
+            </small>
+          )}
         </div>
       </div>
 
       {palette.length === 0 && (
-        <p className="bf-contrast-note">No saved palette colours are available. You can still enter custom hex values, but an approved swatch cannot be recommended until a manager adds brand colours.</p>
+        <p className="bf-contrast-note">
+          No saved palette colours are available. You can still enter custom hex values, but an approved
+          swatch cannot be recommended until a manager adds brand colours.
+        </p>
       )}
 
-      <div className="bf-contrast-preview" style={{ color: previewForeground, backgroundColor: previewBackground }}>
+      <div
+        className="bf-contrast-preview"
+        style={{ color: previewForeground, backgroundColor: previewBackground }}
+      >
         <span>LIVE PREVIEW</span>
         <strong>BrandFlight makes every message count.</strong>
         <p>Sample body text shows how this colour pairing reads at normal size.</p>
@@ -173,12 +206,17 @@ export default function BrandContrastAnalyzer({ colors }: Props) {
           const passes = ratio === null ? null : ratio >= threshold.ratio
           return (
             <div className="bf-contrast-threshold" key={threshold.label}>
-              <span className={`bf-contrast-threshold-dot ${passes === null ? 'is-pending' : passes ? 'is-pass' : 'is-fail'}`} aria-hidden="true">
+              <span
+                className={`bf-contrast-threshold-dot ${passes === null ? 'is-pending' : passes ? 'is-pass' : 'is-fail'}`}
+                aria-hidden="true"
+              >
                 {passes === null ? '—' : passes ? '✓' : '!'}
               </span>
               <div>
                 <strong>{threshold.label}</strong>
-                <small>{threshold.ratio.toFixed(1)}:1 · {threshold.description}</small>
+                <small>
+                  {threshold.ratio.toFixed(1)}:1 · {threshold.description}
+                </small>
               </div>
               <em className={passes === null ? 'is-pending' : passes ? 'is-pass' : 'is-fail'}>
                 {passes === null ? 'Enter hex' : passes ? 'Pass' : 'Fail'}
@@ -193,33 +231,57 @@ export default function BrandContrastAnalyzer({ colors }: Props) {
           <div className="bf-contrast-recommendation-copy">
             <span>CLOSEST APPROVED SWATCH · AA NORMAL TEXT</span>
             <strong>{paletteRecommendation.color}</strong>
-            <small>This is the closest colour in the approved brand palette that meets the 4.5:1 AA target against {previewBackground}. Contrast: {paletteRecommendation.ratio.toFixed(2)}:1. The saved palette has not been changed.</small>
+            <small>
+              This is the closest colour in the approved brand palette that meets the 4.5:1 AA target against{' '}
+              {previewBackground}. Contrast: {paletteRecommendation.ratio.toFixed(2)}:1. The saved palette has
+              not been changed.
+            </small>
           </div>
-          <span className="bf-contrast-recommendation-swatch" style={{ backgroundColor: paletteRecommendation.color, color: previewBackground }} aria-label={`Recommended approved palette colour ${paletteRecommendation.color}`}>Aa</span>
+          <span
+            className="bf-contrast-recommendation-swatch"
+            style={{ backgroundColor: paletteRecommendation.color, color: previewBackground }}
+            aria-label={`Recommended approved palette colour ${paletteRecommendation.color}`}
+          >
+            Aa
+          </span>
           <div className="bf-contrast-recommendation-actions">
-            <button type="button" className="bf-btn-secondary" onClick={() => selectForeground(paletteRecommendation.color)}>
+            <button
+              type="button"
+              className="bf-btn-secondary"
+              onClick={() => selectForeground(paletteRecommendation.color)}
+            >
               Preview approved swatch
             </button>
             <button type="button" className="bf-btn-secondary" onClick={() => void copyRecommendation()}>
               {copied ? 'Copied' : 'Copy hex'}
             </button>
           </div>
-          {copyError && <p className="bf-contrast-copy-error" role="status">{copyError}</p>}
+          {copyError && (
+            <p className="bf-contrast-copy-error" role="status">
+              {copyError}
+            </p>
+          )}
         </div>
       )}
 
       {ratio !== null && ratio < 4.5 && palette.length > 0 && !paletteRecommendation && (
         <p className="bf-contrast-no-recommendation" role="status">
-          No approved palette colour meets the 4.5:1 AA target against {previewBackground}. Choose a different background or update the approved palette.
+          No approved palette colour meets the 4.5:1 AA target against {previewBackground}. Choose a different
+          background or update the approved palette.
         </p>
       )}
 
       {!paletteRecommendation && ratio !== null && ratio >= 4.5 && (
-        <p className="bf-contrast-pass-note">This pair meets the WCAG AA minimum for normal-sized text. Check the intended font size and weight in the actual design as well.</p>
+        <p className="bf-contrast-pass-note">
+          This pair meets the WCAG AA minimum for normal-sized text. Check the intended font size and weight
+          in the actual design as well.
+        </p>
       )}
 
       <p className="bf-contrast-disclaimer">
-        This checks opaque six-digit hex pairs using the WCAG relative-luminance formula. It does not assess text over photographs, gradients, transparency, font sizing, layout, or full WCAG conformance. Recommendations are previews only and do not change the saved brand palette.
+        This checks opaque six-digit hex pairs using the WCAG relative-luminance formula. It does not assess
+        text over photographs, gradients, transparency, font sizing, layout, or full WCAG conformance.
+        Recommendations are previews only and do not change the saved brand palette.
       </p>
     </section>
   )

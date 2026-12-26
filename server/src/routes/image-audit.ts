@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express";
-import { v2 as cloudinary } from "cloudinary";
+import { uploadImage, downloadCloudinaryImage, MAX_IMAGE_BYTES } from "../lib/image-storage.js";
 import multer from "multer";
 import sharp from "sharp";
 import { Prisma } from "../../generated/prisma/client.js";
@@ -14,12 +14,9 @@ import { requireAuth, requireRoles } from "../middleware/auth.js";
 
 export const imageAuditRouter = Router();
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_ALT_TEXT_LENGTH = 150;
 const MIN_ALT_TEXT_LENGTH = 10;
 const COLOR_DISTANCE_THRESHOLD = 75;
-
-const MAX_REFERENCE_LOGO_BYTES = 5 * 1024 * 1024;
 
 type ApprovedLogo = {
   id: string;
@@ -32,34 +29,14 @@ type ApprovedLogo = {
   isRequired: boolean;
 };
 
-async function downloadApprovedLogoReference(asset: ApprovedLogo): Promise<{ buffer: Buffer; mimeType: string }> {
-  const url = new URL(asset.secureUrl);
-  if (url.protocol !== "https:" || url.hostname !== "res.cloudinary.com" || !url.pathname.includes("/image/upload/")) {
-    throw new Error("The approved logo URL is not a trusted Cloudinary image URL.");
-  }
-  const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
-  if (!response.ok || !response.body) throw new Error("Unable to fetch the approved logo reference.");
-  const declaredLength = Number(response.headers.get("content-length") ?? 0);
-  if (declaredLength > MAX_REFERENCE_LOGO_BYTES) throw new Error("The approved logo reference exceeds 5 MB.");
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      total += value.byteLength;
-      if (total > MAX_REFERENCE_LOGO_BYTES) {
-        await reader.cancel();
-        throw new Error("The approved logo reference exceeds 5 MB.");
-      }
-      chunks.push(value);
-    }
-  }
+async function downloadApprovedLogoReference(
+  asset: ApprovedLogo,
+): Promise<{ buffer: Buffer; mimeType: string }> {
+  const buffer = await downloadCloudinaryImage(asset.secureUrl);
   const mimeByFormat: Record<string, string> = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" };
   const mimeType = mimeByFormat[asset.format];
   if (!mimeType) throw new Error("The approved logo format is unsupported for visual comparison.");
-  return { buffer: Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))), mimeType };
+  return { buffer: buffer, mimeType };
 }
 
 function notConfiguredLogoVerification() {
@@ -70,9 +47,12 @@ function notConfiguredLogoVerification() {
     wordmarkStatus: "NOT_CONFIGURED" as const,
     colorStatus: "NOT_CONFIGURED" as const,
     integrityStatus: "NOT_CONFIGURED" as const,
-    summary: "No official logo reference is configured for this brand. Palette and alt-text checks can still run, but logo identity cannot be verified.",
+    summary:
+      "No official logo reference is configured for this brand. Palette and alt-text checks can still run, but logo identity cannot be verified.",
     evidence: [] as string[],
-    suggestions: ["A manager can upload the official primary logo in Brand Rulebook → Approved Brand Assets."],
+    suggestions: [
+      "A manager can upload the official primary logo in Brand Rulebook → Approved Brand Assets.",
+    ],
     required: false,
     referenceLogo: null,
   };
@@ -88,94 +68,18 @@ function failedLogoVerification(asset: ApprovedLogo, message: string) {
     integrityStatus: "UNCLEAR" as const,
     summary: message,
     evidence: [] as string[],
-    suggestions: ["Retry the image audit or have a reviewer compare the campaign with the approved logo manually."],
+    suggestions: [
+      "Retry the image audit or have a reviewer compare the campaign with the approved logo manually.",
+    ],
     required: asset.isRequired,
-    referenceLogo: { id: asset.id, name: asset.name, secureUrl: asset.secureUrl, expectedWordmark: asset.expectedWordmark, isRequired: asset.isRequired },
+    referenceLogo: {
+      id: asset.id,
+      name: asset.name,
+      secureUrl: asset.secureUrl,
+      expectedWordmark: asset.expectedWordmark,
+      isRequired: asset.isRequired,
+    },
   };
-}
-
-async function uploadImageToCloudinary(buffer: Buffer) {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
-
-  if (!cloudName || !apiKey || !apiSecret) {
-    throw new Error("Cloudinary credentials are not configured.");
-  }
-
-  cloudinary.config({
-    cloud_name: cloudName,
-    api_key: apiKey,
-    api_secret: apiSecret,
-    secure: true,
-  });
-
-  return new Promise<{ secureUrl: string; publicId: string }>((resolve, reject) => {
-    const stream = cloudinary.uploader.upload_stream(
-      {
-        folder: "brandflight/campaign-images",
-        resource_type: "image",
-        use_filename: false,
-        unique_filename: true,
-        overwrite: false,
-      },
-      (error, result) => {
-        if (error) return reject(error);
-        if (!result?.secure_url || !result.public_id) {
-          return reject(new Error("Cloudinary returned no asset URL or public ID."));
-        }
-
-        resolve({
-          secureUrl: result.secure_url,
-          publicId: result.public_id,
-        });
-      },
-    );
-
-    stream.end(buffer);
-  });
-}
-
-async function downloadExistingCampaignImage(secureUrl: string): Promise<Buffer> {
-  const url = new URL(secureUrl);
-  if (
-    url.protocol !== "https:" ||
-    url.hostname !== "res.cloudinary.com" ||
-    !url.pathname.includes("/image/upload/")
-  ) {
-    throw new Error("The saved campaign image is not a trusted Cloudinary image URL.");
-  }
-
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(10_000),
-    redirect: "error",
-  });
-  if (!response.ok || !response.body) {
-    throw new Error("Unable to retrieve the saved campaign image from Cloudinary.");
-  }
-
-  const declaredLength = Number(response.headers.get("content-length") ?? 0);
-  if (declaredLength > MAX_IMAGE_BYTES) {
-    throw new Error("The saved campaign image exceeds the 5 MB audit limit.");
-  }
-
-  const reader = response.body.getReader();
-  const chunks: Buffer[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    total += value.byteLength;
-    if (total > MAX_IMAGE_BYTES) {
-      await reader.cancel();
-      throw new Error("The saved campaign image exceeds the 5 MB audit limit.");
-    }
-    chunks.push(Buffer.from(value));
-  }
-
-  if (total === 0) throw new Error("The saved campaign image is empty.");
-  return Buffer.concat(chunks, total);
 }
 
 const upload = multer({
@@ -183,7 +87,8 @@ const upload = multer({
   limits: {
     fileSize: MAX_IMAGE_BYTES,
     files: 1,
-    fields: 3,
+    // A saved image adds submissionId to the three standard form fields.
+    fields: 4,
   },
 });
 
@@ -215,15 +120,8 @@ function hexToRgb(hex: string): [number, number, number] | null {
   ];
 }
 
-function colorDistance(
-  a: [number, number, number],
-  b: [number, number, number],
-): number {
-  return Math.sqrt(
-    (a[0] - b[0]) ** 2 +
-    (a[1] - b[1]) ** 2 +
-    (a[2] - b[2]) ** 2,
-  );
+function colorDistance(a: [number, number, number], b: [number, number, number]): number {
+  return Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
 }
 
 async function extractDominantColors(buffer: Buffer): Promise<string[]> {
@@ -274,17 +172,14 @@ async function processImageAudit(req: Request, res: Response) {
   // acknowledgement before the image can be uploaded to Cloudinary or sent to Gemini.
   if (req.body?.privacyAcknowledged !== "true") {
     return res.status(400).json({
-      error: "Confirm that the image contains no personal or confidential information, or has been manually redacted, before running Image Audit.",
+      error:
+        "Confirm that the image contains no personal or confidential information, or has been manually redacted, before running Image Audit.",
     });
   }
 
   const requestedBrandProfileId = req.body?.brandProfileId;
-  const submissionId = typeof req.body?.submissionId === "string"
-    ? req.body.submissionId.trim()
-    : "";
-  const altText = typeof req.body?.altText === "string"
-    ? req.body.altText.trim()
-    : "";
+  const submissionId = typeof req.body?.submissionId === "string" ? req.body.submissionId.trim() : "";
+  const altText = typeof req.body?.altText === "string" ? req.body.altText.trim() : "";
 
   if (typeof requestedBrandProfileId !== "string" || !requestedBrandProfileId.trim()) {
     return res.status(400).json({
@@ -323,16 +218,20 @@ async function processImageAudit(req: Request, res: Response) {
       return res.status(403).json({ error: "You do not own this saved draft." });
     }
     if (submission.status !== "DRAFT" && submission.status !== "CHANGES_REQUESTED") {
-      return res.status(409).json({ error: "Only drafts or submissions returned for changes can be re-audited." });
+      return res
+        .status(409)
+        .json({ error: "Only drafts or submissions returned for changes can be re-audited." });
     }
     if (submission.brandProfileId !== requestedBrandProfileId) {
       return res.status(400).json({ error: "The requested brand profile does not match this draft." });
     }
     if (!submission.imageUrl || !submission.imagePublicId) {
-      return res.status(409).json({ error: "This draft does not have a saved campaign image. Upload an image first." });
+      return res
+        .status(409)
+        .json({ error: "This draft does not have a saved campaign image. Upload an image first." });
     }
 
-    imageBuffer = await downloadExistingCampaignImage(submission.imageUrl);
+    imageBuffer = await downloadCloudinaryImage(submission.imageUrl);
     imageName = submission.imageName?.trim() || "saved-campaign-image";
     existingAsset = {
       secureUrl: submission.imageUrl,
@@ -360,7 +259,10 @@ async function processImageAudit(req: Request, res: Response) {
 
   const metadata = await sharp(imageBuffer, {
     limitInputPixels: 40_000_000,
-  }).metadata();
+  })
+    .metadata()
+    .catch(() => null);
+  if (!metadata) return res.status(415).json({ error: "Choose a valid JPG or PNG under 40 megapixels." });
 
   if (metadata.format !== "png" && metadata.format !== "jpeg") {
     return res.status(415).json({
@@ -373,23 +275,16 @@ async function processImageAudit(req: Request, res: Response) {
     .filter((color) => hexToRgb(color) !== null)
     .map((color) => color.toUpperCase());
 
-  const visualRuleCode =
-    brand.rules.find((rule) => rule.category === "VISUAL")?.ruleCode ??
-    "VISUAL-01";
+  const visualRuleCode = brand.rules.find((rule) => rule.category === "VISUAL")?.ruleCode ?? "VISUAL-01";
 
   const accessibilityRuleCode =
-    brand.rules.find((rule) => rule.category === "ACCESSIBILITY")?.ruleCode ??
-    "ACCESSIBILITY-01";
+    brand.rules.find((rule) => rule.category === "ACCESSIBILITY")?.ruleCode ?? "ACCESSIBILITY-01";
   const textContrastRuleCode =
-    brand.rules.find((rule) => rule.ruleCode === "ACCESSIBILITY-02")?.ruleCode ??
-    "ACCESSIBILITY-02";
+    brand.rules.find((rule) => rule.ruleCode === "ACCESSIBILITY-02")?.ruleCode ?? "ACCESSIBILITY-02";
 
   const palette = approvedColors
     .map((color) => ({ color, rgb: hexToRgb(color) }))
-    .filter(
-      (item): item is { color: string; rgb: [number, number, number] } =>
-        item.rgb !== null,
-    );
+    .filter((item): item is { color: string; rgb: [number, number, number] } => item.rgb !== null);
 
   // Report each dominant color's closest approved swatch. Previously, the image
   // passed this check if ANY one dominant color matched, often just the white
@@ -440,7 +335,12 @@ async function processImageAudit(req: Request, res: Response) {
       severity: "WARNING",
       title: "Some dominant image colors differ from the brand palette",
       message: `${offPaletteColors.length} of ${colorAnalysis.length} extracted dominant colors are outside the configured RGB-distance tolerance (≤ ${COLOR_DISTANCE_THRESHOLD}). This is a palette similarity signal, not a full visual or accessibility assessment.`,
-      evidence: offPaletteColors.map((item) => `${item.color} (nearest ${item.nearestApprovedColor ?? "no match"}, distance ${item.distance ?? "n/a"})`).join("; "),
+      evidence: offPaletteColors
+        .map(
+          (item) =>
+            `${item.color} (nearest ${item.nearestApprovedColor ?? "no match"}, distance ${item.distance ?? "n/a"})`,
+        )
+        .join("; "),
       suggestion: `Review the flagged colors. If they are intentional, consider whether the approved palette should include them; otherwise adjust the image toward: ${approvedColors.join(", ")}.`,
       ruleCode: visualRuleCode,
       confidence: "Deterministic Match",
@@ -480,14 +380,20 @@ async function processImageAudit(req: Request, res: Response) {
       ruleCode: accessibilityRuleCode,
       confidence: "Deterministic Match",
     });
-  } else if (/^(?:image|photo|picture|graphic|banner|logo|logo image|product image|image file|photo image|company logo|brand logo)$/i.test(altText.replace(/\s+/g, " ").trim())) {
+  } else if (
+    /^(?:image|photo|picture|graphic|banner|logo|logo image|product image|image file|photo image|company logo|brand logo)$/i.test(
+      altText.replace(/\s+/g, " ").trim(),
+    )
+  ) {
     findings.push({
       category: "ACCESSIBILITY",
       severity: "WARNING",
       title: "Alt text is too generic",
-      message: "This label identifies the asset type but does not describe the meaningful content or purpose of the image.",
+      message:
+        "This label identifies the asset type but does not describe the meaningful content or purpose of the image.",
       evidence: altText,
-      suggestion: "Describe what the image communicates. For a logo, identify the brand and any meaningful text shown in the image.",
+      suggestion:
+        "Describe what the image communicates. For a logo, identify the brand and any meaningful text shown in the image.",
       ruleCode: accessibilityRuleCode,
       confidence: "Deterministic Match",
     });
@@ -524,9 +430,11 @@ async function processImageAudit(req: Request, res: Response) {
         category: "ACCESSIBILITY",
         severity: "WARNING",
         title: "Visible text needs manual contrast review",
-        message: "The vision model indicated that text may be present but could not return a usable region for deterministic pixel sampling.",
+        message:
+          "The vision model indicated that text may be present but could not return a usable region for deterministic pixel sampling.",
         evidence: textContrastAnalysis.summary,
-        suggestion: "Inspect the exported artwork and measure the actual foreground and adjacent background colours. Add a solid backing surface if text overlaps a photograph or gradient.",
+        suggestion:
+          "Inspect the exported artwork and measure the actual foreground and adjacent background colours. Add a solid backing surface if text overlaps a photograph or gradient.",
         ruleCode: textContrastRuleCode,
         confidence: "Manual review required",
       });
@@ -535,7 +443,8 @@ async function processImageAudit(req: Request, res: Response) {
     for (const region of textContrastAnalysis.regions) {
       if (region.evaluation === "PIXEL_PASS") continue;
       const measuredFail = region.evaluation === "PIXEL_FAIL";
-      const roleLabel = region.role === "UNKNOWN" ? "unclassified text" : region.role.toLowerCase().replace(/_/g, " ");
+      const roleLabel =
+        region.role === "UNKNOWN" ? "unclassified text" : region.role.toLowerCase().replace(/_/g, " ");
       findings.push({
         category: "ACCESSIBILITY",
         severity: "WARNING",
@@ -548,7 +457,9 @@ async function processImageAudit(req: Request, res: Response) {
           `Region: ${region.location || "unspecified"}`,
           `Pixel-sampled foreground: ${region.foregroundHex || "unavailable"}`,
           `Pixel-sampled background: ${region.backgroundHex || "not measurable"}`,
-          region.contrastRatio === null ? "Contrast ratio: not calculated" : `Pixel-sampled contrast: ${region.contrastRatio.toFixed(2)}:1`,
+          region.contrastRatio === null
+            ? "Contrast ratio: not calculated"
+            : `Pixel-sampled contrast: ${region.contrastRatio.toFixed(2)}:1`,
           region.measurementNote,
         ].join("; "),
         suggestion: measuredFail
@@ -560,48 +471,55 @@ async function processImageAudit(req: Request, res: Response) {
         confidence: measuredFail ? "Pixel-sampled · deterministic" : "Manual review required",
       });
     }
-  } catch (contrastError) {
-    const detail = contrastError instanceof Error ? contrastError.message : "Unknown vision analysis error";
+  } catch {
     textContrastAnalysis = {
       status: "UNAVAILABLE",
       standardsConfigured: Boolean(accessibilityPairs?.length),
-      summary: "Text-region location or pixel sampling could not be completed. The image was retained for the other audit checks; a reviewer should inspect visible text contrast manually.",
+      summary:
+        "Text-region location or pixel sampling could not be completed. The image was retained for the other audit checks; a reviewer should inspect visible text contrast manually.",
       regions: [],
     };
     findings.push({
       category: "ACCESSIBILITY",
       severity: "WARNING",
       title: "Text contrast screening unavailable",
-      message: "BrandFlight could not complete text-region location and deterministic pixel sampling for this image.",
-      evidence: detail.slice(0, 300),
-      suggestion: "Retry the image audit. Until pixel sampling succeeds, manually inspect text against its actual background using a trusted contrast measurement workflow.",
+      message:
+        "BrandFlight could not complete text-region location and deterministic pixel sampling for this image.",
+      evidence: "The contrast check could not be completed.",
+      suggestion:
+        "Retry the image audit. Until pixel sampling succeeds, manually inspect text against its actual background using a trusted contrast measurement workflow.",
       ruleCode: textContrastRuleCode,
       confidence: "Manual review required",
     });
   }
 
   const configuredLogo = (brand.assets?.[0] ?? null) as ApprovedLogo | null;
-  let logoVerification: ReturnType<typeof notConfiguredLogoVerification> | (LogoVisualComparison & {
-    required: boolean;
-    referenceLogo: { id: string; name: string; secureUrl: string; expectedWordmark: string | null; isRequired: boolean };
-  }) = notConfiguredLogoVerification();
+  let logoVerification:
+    | ReturnType<typeof notConfiguredLogoVerification>
+    | (LogoVisualComparison & {
+        required: boolean;
+        referenceLogo: {
+          id: string;
+          name: string;
+          secureUrl: string;
+          expectedWordmark: string | null;
+          isRequired: boolean;
+        };
+      }) = notConfiguredLogoVerification();
 
   if (configuredLogo) {
     try {
       const reference = await downloadApprovedLogoReference(configuredLogo);
-      const campaignMimeType = metadata.format === "jpeg" ? "image/jpeg" : metadata.format === "png" ? "image/png" : "image/webp";
+      const campaignMimeType =
+        metadata.format === "jpeg" ? "image/jpeg" : metadata.format === "png" ? "image/png" : "image/webp";
       const logoTextPii = createPiiMaskingSession();
       const comparison = await compareBrandLogo(
         imageBuffer,
         campaignMimeType,
         reference.buffer,
         reference.mimeType,
-        configuredLogo.expectedWordmark === null
-          ? null
-          : logoTextPii.mask(configuredLogo.expectedWordmark),
-        configuredLogo.description === null
-          ? null
-          : logoTextPii.mask(configuredLogo.description),
+        configuredLogo.expectedWordmark === null ? null : logoTextPii.mask(configuredLogo.expectedWordmark),
+        configuredLogo.description === null ? null : logoTextPii.mask(configuredLogo.description),
       );
       const restoredComparison: LogoVisualComparison = {
         ...comparison,
@@ -620,11 +538,8 @@ async function processImageAudit(req: Request, res: Response) {
           isRequired: configuredLogo.isRequired,
         },
       };
-    } catch (logoError) {
-      const message = logoError instanceof Error
-        ? `Logo comparison needs review: ${logoError.message}`
-        : "Logo comparison could not be completed.";
-      logoVerification = failedLogoVerification(configuredLogo, message);
+    } catch {
+      logoVerification = failedLogoVerification(configuredLogo, "Logo comparison needs manual review.");
     }
 
     const outcome = logoVerification.outcome;
@@ -635,25 +550,34 @@ async function processImageAudit(req: Request, res: Response) {
       findings.push({
         category: "VISUAL",
         severity,
-        title: outcome === "NOT_DETECTED"
-          ? "Required brand logo was not detected"
-          : outcome === "MISMATCH"
-            ? "Campaign logo may not match the approved reference"
-            : "Brand logo needs manual review",
+        title:
+          outcome === "NOT_DETECTED"
+            ? "Required brand logo was not detected"
+            : outcome === "MISMATCH"
+              ? "Campaign logo may not match the approved reference"
+              : "Brand logo needs manual review",
         message: logoVerification.summary,
         evidence: [
           `Reference: ${configuredLogo.name}`,
           `Expected wordmark: ${configuredLogo.expectedWordmark || "Not specified"}`,
           ...logoVerification.evidence,
-        ].join("; ").slice(0, 2000),
-        suggestion: logoVerification.suggestions.join(" ").slice(0, 2000) || "Compare the campaign logo with the official reference.",
+        ]
+          .join("; ")
+          .slice(0, 2000),
+        suggestion:
+          logoVerification.suggestions.join(" ").slice(0, 2000) ||
+          "Compare the campaign logo with the official reference.",
         ruleCode: visualRuleCode,
         confidence: `Gemini visual comparison · ${logoVerification.confidence.toLowerCase()} confidence`,
       });
     }
   }
 
-  const asset = existingAsset ?? await uploadImageToCloudinary(imageBuffer);
+  const asset = existingAsset ?? (await uploadImage(imageBuffer, "campaign-images").catch(() => null));
+  if (!asset)
+    return res
+      .status(502)
+      .json({ error: "Image storage is unavailable. Check the Cloudinary configuration and try again." });
 
   const auditResult = {
     asset: {

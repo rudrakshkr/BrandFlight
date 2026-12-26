@@ -1,74 +1,17 @@
+import { request } from './lib/api'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import type { ImageAuditData } from './types/imageAudit'
-
-interface SubmissionSummary {
-  id: string
-  title: string
-  status: string
-  createdAt: string
-  updatedAt: string
-  brandProfile: { id: string; name: string }
-  _count: { findings: number; comments: number; revisions: number }
-  imageUrl?: string | null
-  imageName?: string | null
-  imageAltText?: string | null
-  tags?: string[]
-}
-
-export interface SubmissionDetail {
-  id: string
-  title: string
-  contentText: string
-  status: string
-  brandProfileId: string
-  brandProfile: { id: string; name: string }
-  imageName: string | null
-  imageAltText: string | null
-  imageAuditData: ImageAuditData | null
-  findings: Array<{
-    category: 'TONE' | 'TERMINOLOGY' | 'CLAIM' | 'VISUAL' | 'ACCESSIBILITY'
-    severity: 'INFO' | 'WARNING' | 'ERROR'
-    title: string
-    message: string
-    evidence: string | null
-    suggestion: string | null
-    originalSpan: string | null
-    suggestedSpan: string | null
-    ruleCode: string | null
-    confidence: string | null
-  }>
-  imageUrl: string | null
-  imagePublicId: string | null
-  textAuditReceiptId?: string | null
-  imageAuditReceiptId?: string | null
-  tags?: string[]
-  comments: Array<{
-    id: string
-    body: string
-    overrideReasonCategory?: 'RULE_UNCLEAR' | 'CHANNEL_EXCEPTION' | 'FALSE_POSITIVE' | null
-    createdAt: string
-    author?: { id: string; name: string; email: string; role: string }
-  }>
-}
+import {
+  DRAFT_TAG_OPTIONS,
+  type DraftTag,
+  type SubmissionDetail,
+  type SubmissionSummary,
+} from './types/campaign'
 
 interface Props {
-  apiBaseUrl: string
   token: string
-  onOpenDraft: (submission: SubmissionDetail) => void
+  onOpenDraft: (id: string) => void
   onNewDraft: () => void
 }
-
-const DRAFT_TAG_OPTIONS = [
-  { value: 'SOCIAL', label: 'Social' },
-  { value: 'EMAIL', label: 'Email' },
-  { value: 'BLOG', label: 'Blog' },
-  { value: 'LANDING_PAGE', label: 'Landing page' },
-  { value: 'PAID_AD', label: 'Paid ad' },
-  { value: 'PRODUCT', label: 'Product' },
-  { value: 'OTHER', label: 'Other' },
-] as const
-
-type DraftTag = (typeof DRAFT_TAG_OPTIONS)[number]['value']
 
 function tagLabel(value: string) {
   return DRAFT_TAG_OPTIONS.find((tag) => tag.value === value)?.label ?? value
@@ -78,16 +21,10 @@ function statusLabel(status: string) {
   return status.replace(/_/g, ' ')
 }
 
-export default function SavedSubmissionsPanel({
-  apiBaseUrl,
-  token,
-  onOpenDraft,
-  onNewDraft,
-}: Props) {
+export default function SavedSubmissionsPanel({ token, onOpenDraft, onNewDraft }: Props) {
   const [submissions, setSubmissions] = useState<SubmissionSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [openingId, setOpeningId] = useState<string | null>(null)
   const [submittingId, setSubmittingId] = useState<string | null>(null)
   const [savingDetailsId, setSavingDetailsId] = useState<string | null>(null)
   const [editingDetailsId, setEditingDetailsId] = useState<string | null>(null)
@@ -112,17 +49,13 @@ export default function SavedSubmissionsPanel({
     setError(null)
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/submissions`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-
-      const data = (await response.json().catch(() => null)) as {
+      const data = await request<{
         submissions?: SubmissionSummary[]
         error?: string
-      } | null
+      }>(`/api/submissions`, {}, token)
 
-      if (!response.ok || !Array.isArray(data?.submissions)) {
-        throw new Error(data?.error ?? `Unable to load submissions (HTTP ${response.status}).`)
+      if (!Array.isArray(data?.submissions)) {
+        throw new Error(data?.error ?? `Unable to load submissions.`)
       }
 
       setSubmissions(data.submissions)
@@ -131,39 +64,23 @@ export default function SavedSubmissionsPanel({
     } finally {
       setLoading(false)
     }
-  }, [apiBaseUrl, token])
+  }, [token])
 
   useEffect(() => {
     const timerId = window.setTimeout(() => void loadSubmissions(), 0)
     return () => window.clearTimeout(timerId)
   }, [loadSubmissions])
 
-  const handleOpen = async (item: SubmissionSummary) => {
-    if (item.status !== 'DRAFT' && item.status !== 'CHANGES_REQUESTED') return
-
-    setOpeningId(item.id)
-    setError(null)
-    setNotice(null)
-
-    try {
-      const response = await fetch(`${apiBaseUrl}/api/submissions/${encodeURIComponent(item.id)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const data = (await response.json().catch(() => null)) as {
-        submission?: SubmissionDetail
-        error?: string
-      } | null
-
-      if (!response.ok || !data?.submission) {
-        throw new Error(data?.error ?? `Unable to open draft (HTTP ${response.status}).`)
-      }
-      onOpenDraft(data.submission)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to open this draft.')
-    } finally {
-      setOpeningId(null)
+  useEffect(() => {
+    if (!pendingSubmit && !discussion) return
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || discussionBusy || submittingId) return
+      setPendingSubmit(null)
+      setDiscussion(null)
     }
-  }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [pendingSubmit, discussion, discussionBusy, submittingId])
 
   const handleViewDiscussion = async (item: SubmissionSummary) => {
     setDiscussionLoadingId(item.id)
@@ -173,17 +90,14 @@ export default function SavedSubmissionsPanel({
 
     try {
       // Always fetch the current thread. The campaign may have received comments
-      // after the creator last opened My Campaigns.
-      const response = await fetch(`${apiBaseUrl}/api/submissions/${encodeURIComponent(item.id)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const data = (await response.json().catch(() => null)) as {
+      // after the creator last opened My campaigns.
+      const data = await request<{
         submission?: SubmissionDetail
         error?: string
-      } | null
+      }>(`/api/submissions/${encodeURIComponent(item.id)}`, {}, token)
 
-      if (!response.ok || !data?.submission) {
-        throw new Error(data?.error ?? `Unable to load campaign discussion (HTTP ${response.status}).`)
+      if (!data?.submission) {
+        throw new Error(data?.error ?? `Unable to load campaign discussion.`)
       }
 
       setDiscussion(data.submission)
@@ -202,16 +116,13 @@ export default function SavedSubmissionsPanel({
     setError(null)
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/submissions/${encodeURIComponent(discussion.id)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const data = (await response.json().catch(() => null)) as {
+      const data = await request<{
         submission?: SubmissionDetail
         error?: string
-      } | null
+      }>(`/api/submissions/${encodeURIComponent(discussion.id)}`, {}, token)
 
-      if (!response.ok || !data?.submission) {
-        throw new Error(data?.error ?? `Unable to refresh discussion (HTTP ${response.status}).`)
+      if (!data?.submission) {
+        throw new Error(data?.error ?? `Unable to refresh discussion.`)
       }
       setDiscussion(data.submission)
       setDiscussionNotice('Discussion refreshed.')
@@ -231,32 +142,35 @@ export default function SavedSubmissionsPanel({
     setError(null)
 
     try {
-      const response = await fetch(
-        `${apiBaseUrl}/api/submissions/${encodeURIComponent(discussion.id)}/comments`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ body: discussionText.trim() }),
-        },
-      )
-      const data = (await response.json().catch(() => null)) as {
+      const data = await request<{
         comment?: SubmissionDetail['comments'][number]
         error?: string
-      } | null
+      }>(
+        `/api/submissions/${encodeURIComponent(discussion.id)}/comments`,
+        {
+          method: 'POST',
 
-      if (!response.ok || !data?.comment) {
-        throw new Error(data?.error ?? `Unable to post comment (HTTP ${response.status}).`)
+          body: JSON.stringify({ body: discussionText.trim() }),
+        },
+        token,
+      )
+
+      if (!data?.comment) {
+        throw new Error(data?.error ?? `Unable to post comment.`)
       }
 
-      setDiscussion((current) => current && current.id === discussion.id
-        ? { ...current, comments: [...current.comments, data.comment!] }
-        : current)
-      setSubmissions((current) => current.map((item) => item.id === discussion.id
-        ? { ...item, _count: { ...item._count, comments: item._count.comments + 1 } }
-        : item))
+      setDiscussion((current) =>
+        current && current.id === discussion.id
+          ? { ...current, comments: [...current.comments, data.comment!] }
+          : current,
+      )
+      setSubmissions((current) =>
+        current.map((item) =>
+          item.id === discussion.id
+            ? { ...item, _count: { ...item._count, comments: item._count.comments + 1 } }
+            : item,
+        ),
+      )
       setDiscussionText('')
       setDiscussionNotice('Comment posted. It is now part of this campaign’s discussion.')
     } catch (err) {
@@ -283,24 +197,21 @@ export default function SavedSubmissionsPanel({
     setNotice(null)
 
     try {
-      const response = await fetch(
-        `${apiBaseUrl}/api/submissions/${encodeURIComponent(item.id)}/submit`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ changeSummary: summary }),
-        },
-      )
-      const data = (await response.json().catch(() => null)) as {
+      const data = await request<{
         submission?: { id: string; status: string }
         error?: string
-      } | null
+      }>(
+        `/api/submissions/${encodeURIComponent(item.id)}/submit`,
+        {
+          method: 'POST',
 
-      if (!response.ok || !data?.submission) {
-        throw new Error(data?.error ?? `Submission failed (HTTP ${response.status}).`)
+          body: JSON.stringify({ changeSummary: summary, expectedUpdatedAt: item.updatedAt }),
+        },
+        token,
+      )
+
+      if (!data?.submission) {
+        throw new Error(data?.error ?? `Submission failed.`)
       }
 
       setPendingSubmit(null)
@@ -317,17 +228,19 @@ export default function SavedSubmissionsPanel({
   const startEditDetails = (item: SubmissionSummary) => {
     setEditingDetailsId(item.id)
     setEditTitle(item.title)
-    setEditTags((item.tags ?? []).filter((tag): tag is DraftTag =>
-      DRAFT_TAG_OPTIONS.some((option) => option.value === tag),
-    ))
+    setEditTags(
+      (item.tags ?? []).filter((tag): tag is DraftTag =>
+        DRAFT_TAG_OPTIONS.some((option) => option.value === tag),
+      ),
+    )
     setError(null)
     setNotice(null)
   }
 
   const toggleEditTag = (tag: DraftTag) => {
-    setEditTags((current) => current.includes(tag)
-      ? current.filter((entry) => entry !== tag)
-      : [...current, tag])
+    setEditTags((current) =>
+      current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag],
+    )
   }
 
   const saveDetails = async (item: SubmissionSummary) => {
@@ -346,31 +259,35 @@ export default function SavedSubmissionsPanel({
     setNotice(null)
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/submissions/${encodeURIComponent(item.id)}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ title, tags: editTags }),
-      })
-      const data = (await response.json().catch(() => null)) as {
+      const data = await request<{
         submission?: { id: string; title: string; tags?: string[]; updatedAt: string }
         error?: string
-      } | null
+      }>(
+        `/api/submissions/${encodeURIComponent(item.id)}`,
+        {
+          method: 'PATCH',
 
-      if (!response.ok || !data?.submission) {
-        throw new Error(data?.error ?? `Could not save campaign details (HTTP ${response.status}).`)
+          body: JSON.stringify({ title, tags: editTags, expectedUpdatedAt: item.updatedAt }),
+        },
+        token,
+      )
+
+      if (!data?.submission) {
+        throw new Error(data?.error ?? `Could not save campaign details.`)
       }
 
-      setSubmissions((current) => current.map((entry) => entry.id === item.id
-        ? {
-            ...entry,
-            title: data.submission!.title,
-            tags: data.submission!.tags ?? editTags,
-            updatedAt: data.submission!.updatedAt,
-          }
-        : entry))
+      setSubmissions((current) =>
+        current.map((entry) =>
+          entry.id === item.id
+            ? {
+                ...entry,
+                title: data.submission!.title,
+                tags: data.submission!.tags ?? editTags,
+                updatedAt: data.submission!.updatedAt,
+              }
+            : entry,
+        ),
+      )
       setEditingDetailsId(null)
       setNotice('Campaign name and tags saved.')
     } catch (err) {
@@ -388,11 +305,11 @@ export default function SavedSubmissionsPanel({
 
   const normalizedSearch = search.trim().toLowerCase()
   const filteredSubmissions = submissions.filter((item) => {
-    const matchesSearch = !normalizedSearch || [
-      item.title,
-      item.brandProfile?.name ?? '',
-      ...(item.tags ?? []).map(tagLabel),
-    ].some((value) => value.toLowerCase().includes(normalizedSearch))
+    const matchesSearch =
+      !normalizedSearch ||
+      [item.title, item.brandProfile?.name ?? '', ...(item.tags ?? []).map(tagLabel)].some((value) =>
+        value.toLowerCase().includes(normalizedSearch),
+      )
     const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter
     const matchesTag = tagFilter === 'ALL' || (item.tags ?? []).includes(tagFilter)
     return matchesSearch && matchesStatus && matchesTag
@@ -402,7 +319,7 @@ export default function SavedSubmissionsPanel({
     <section className="bf-saved-page">
       <div className="bf-saved-page-header">
         <div>
-          <h1 className="bf-page-title">My Campaigns</h1>
+          <h1 className="bf-page-title">My campaigns</h1>
           <p className="bf-page-subtitle">
             Find drafts, organize them by type, and track what is waiting for review.
           </p>
@@ -422,15 +339,30 @@ export default function SavedSubmissionsPanel({
               </button>
             ))}
           </div>
-          <button type="button" className="bf-btn-secondary" onClick={() => void loadSubmissions()} disabled={loading}>
+          <button
+            type="button"
+            className="bf-btn-secondary"
+            onClick={() => void loadSubmissions()}
+            disabled={loading}
+          >
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
-          <button type="button" className="bf-btn-primary" onClick={onNewDraft}>New Draft</button>
+          <button type="button" className="bf-btn-primary" onClick={onNewDraft}>
+            New draft
+          </button>
         </div>
       </div>
 
-      {error && <div className="bf-save-feedback error" role="alert">{error}</div>}
-      {notice && <div className="bf-save-feedback success" role="status">{notice}</div>}
+      {error && (
+        <div className="bf-save-feedback error" role="alert">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="bf-save-feedback success" role="status">
+          {notice}
+        </div>
+      )}
 
       {loading ? (
         <div
@@ -449,17 +381,23 @@ export default function SavedSubmissionsPanel({
           ))}
         </div>
       ) : submissions.length === 0 ? (
-        <div className="bf-saved-empty">
-          <h2>No campaigns yet</h2>
-          <p>Run Preflight Audit and save a campaign to find it here.</p>
-          <button type="button" className="bf-btn-primary" onClick={onNewDraft}>Create your first draft</button>
+        <div className="bf-saved-empty surface">
+          <div className="vista" /> <h2>No campaigns yet</h2>
+          <p>Save a campaign from the studio to find it here.</p>
+          <button type="button" className="bf-btn-primary" onClick={onNewDraft}>
+            Create your first draft
+          </button>
         </div>
       ) : (
         <>
           <div className="bf-saved-filters" aria-label="Filter campaigns">
             <label className="bf-saved-search">
               <span>Search</span>
-              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Campaign name, brand, or tag" />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Campaign name, brand, or tag"
+              />
             </label>
             <label>
               <span>Status</span>
@@ -475,13 +413,21 @@ export default function SavedSubmissionsPanel({
               <span>Campaign type</span>
               <select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)}>
                 <option value="ALL">All types</option>
-                {DRAFT_TAG_OPTIONS.map((tag) => <option value={tag.value} key={tag.value}>{tag.label}</option>)}
+                {DRAFT_TAG_OPTIONS.map((tag) => (
+                  <option value={tag.value} key={tag.value}>
+                    {tag.label}
+                  </option>
+                ))}
               </select>
             </label>
             <div className="bf-saved-filter-summary">
-              <span>{filteredSubmissions.length} of {submissions.length}</span>
+              <span>
+                {filteredSubmissions.length} of {submissions.length}
+              </span>
               {(search || statusFilter !== 'ALL' || tagFilter !== 'ALL') && (
-                <button type="button" className="bf-saved-link-button" onClick={clearFilters}>Clear filters</button>
+                <button type="button" className="bf-saved-link-button" onClick={clearFilters}>
+                  Clear filters
+                </button>
               )}
             </div>
           </div>
@@ -490,14 +436,16 @@ export default function SavedSubmissionsPanel({
             <div className="bf-saved-empty">
               <h2>No campaigns match</h2>
               <p>Try another search or clear the filters.</p>
-              <button type="button" className="bf-btn-secondary" onClick={clearFilters}>Clear filters</button>
+              <button type="button" className="bf-btn-secondary" onClick={clearFilters}>
+                Clear filters
+              </button>
             </div>
           ) : (
             <div className={`bf-saved-grid bf-saved-grid-columns-${cardsPerRow}`}>
               {filteredSubmissions.map((item) => {
                 const editable = item.status === 'DRAFT' || item.status === 'CHANGES_REQUESTED'
                 const isEditing = editingDetailsId === item.id
-                const busy = openingId === item.id || submittingId === item.id || savingDetailsId === item.id
+                const busy = submittingId === item.id || savingDetailsId === item.id
 
                 return (
                   <article className="bf-saved-card" key={item.id}>
@@ -510,16 +458,28 @@ export default function SavedSubmissionsPanel({
 
                     {item.imageUrl && (
                       <figure className="bf-saved-image-preview">
-                        <img src={item.imageUrl} alt={item.imageAltText?.trim() || item.imageName || `Campaign image for ${item.title}`} loading="lazy" />
+                        <img
+                          src={item.imageUrl}
+                          alt={
+                            item.imageAltText?.trim() || item.imageName || `Campaign image for ${item.title}`
+                          }
+                          loading="lazy"
+                        />
                         <figcaption>{item.imageName || 'Campaign image'}</figcaption>
                       </figure>
                     )}
 
                     <h2 className="bf-saved-title">{item.title}</h2>
                     <div className="bf-saved-tags" aria-label="Campaign tags">
-                      {(item.tags ?? []).length > 0
-                        ? (item.tags ?? []).map((tag) => <span className="bf-saved-tag" key={tag}>{tagLabel(tag)}</span>)
-                        : <span className="bf-saved-no-tags">No type tags</span>}
+                      {(item.tags ?? []).length > 0 ? (
+                        (item.tags ?? []).map((tag) => (
+                          <span className="bf-saved-tag" key={tag}>
+                            {tagLabel(tag)}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="bf-saved-no-tags">No type tags</span>
+                      )}
                     </div>
                     <p className="bf-saved-meta">Updated {new Date(item.updatedAt).toLocaleString()}</p>
                     <div className="bf-saved-counts">
@@ -527,44 +487,79 @@ export default function SavedSubmissionsPanel({
                       <button
                         type="button"
                         className="bf-saved-discussion-link"
-                        disabled={busy || discussionLoadingId === item.id}
+                        disabled={busy || discussionLoadingId !== null}
                         onClick={() => void handleViewDiscussion(item)}
                       >
                         {discussionLoadingId === item.id
                           ? 'Loading discussion…'
                           : `View discussion (${item._count.comments})`}
                       </button>
-                      <span>{item._count.revisions} revisions</span>
+                      <span>
+                        {item._count.revisions} {item._count.revisions === 1 ? 'revision' : 'revisions'}
+                      </span>
                     </div>
 
                     {editable && !isEditing && (
-                      <button type="button" className="bf-saved-link-button bf-saved-edit-link" disabled={busy} onClick={() => startEditDetails(item)}>
+                      <button
+                        type="button"
+                        className="bf-saved-link-button bf-saved-edit-link"
+                        disabled={busy}
+                        onClick={() => startEditDetails(item)}
+                      >
                         Edit name &amp; tags
                       </button>
                     )}
 
                     {editable && isEditing && (
-                      <form className="bf-saved-edit-form" onSubmit={(event) => { event.preventDefault(); void saveDetails(item) }}>
+                      <form
+                        className="bf-saved-edit-form"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          void saveDetails(item)
+                        }}
+                      >
                         <label>
                           <span>Campaign name</span>
-                          <input value={editTitle} maxLength={160} onChange={(event) => setEditTitle(event.target.value)} required disabled={savingDetailsId === item.id} />
+                          <input
+                            value={editTitle}
+                            maxLength={160}
+                            onChange={(event) => setEditTitle(event.target.value)}
+                            required
+                            disabled={savingDetailsId === item.id}
+                          />
                         </label>
                         <fieldset>
                           <legend>Campaign type tags</legend>
                           <div className="bf-saved-tag-options">
                             {DRAFT_TAG_OPTIONS.map((tag) => (
                               <label key={tag.value}>
-                                <input type="checkbox" checked={editTags.includes(tag.value)} onChange={() => toggleEditTag(tag.value)} disabled={savingDetailsId === item.id} />
+                                <input
+                                  type="checkbox"
+                                  checked={editTags.includes(tag.value)}
+                                  onChange={() => toggleEditTag(tag.value)}
+                                  disabled={savingDetailsId === item.id}
+                                />
                                 <span>{tag.label}</span>
                               </label>
                             ))}
                           </div>
                         </fieldset>
                         <div className="bf-saved-edit-actions">
-                          <button type="submit" className="bf-btn-primary" disabled={savingDetailsId === item.id}>
+                          <button
+                            type="submit"
+                            className="bf-btn-primary"
+                            disabled={savingDetailsId === item.id}
+                          >
                             {savingDetailsId === item.id ? 'Saving…' : 'Save details'}
                           </button>
-                          <button type="button" className="bf-btn-secondary" disabled={savingDetailsId === item.id} onClick={() => setEditingDetailsId(null)}>Cancel</button>
+                          <button
+                            type="button"
+                            className="bf-btn-secondary"
+                            disabled={savingDetailsId === item.id}
+                            onClick={() => setEditingDetailsId(null)}
+                          >
+                            Cancel
+                          </button>
                         </div>
                       </form>
                     )}
@@ -572,8 +567,13 @@ export default function SavedSubmissionsPanel({
                     <div className="bf-saved-card-footer">
                       {editable ? (
                         <div className="bf-saved-card-actions">
-                          <button type="button" className="bf-btn-secondary" disabled={busy || isEditing} onClick={() => void handleOpen(item)}>
-                            {openingId === item.id ? 'Opening…' : 'Open Draft'}
+                          <button
+                            type="button"
+                            className="bf-btn-secondary"
+                            disabled={busy || isEditing}
+                            onClick={() => onOpenDraft(item.id)}
+                          >
+                            Open draft
                           </button>
                           <button
                             type="button"
@@ -585,12 +585,16 @@ export default function SavedSubmissionsPanel({
                               setSubmitDialogError(null)
                             }}
                           >
-                            Submit for Review
+                            Submit for review
                           </button>
                         </div>
                       ) : (
                         <span className="bf-saved-readonly">
-                          {item.status === 'IN_REVIEW' ? 'Awaiting reviewer decision' : item.status === 'APPROVED' ? 'Approved' : 'Editing unavailable in this view'}
+                          {item.status === 'IN_REVIEW'
+                            ? 'Awaiting reviewer decision'
+                            : item.status === 'APPROVED'
+                              ? 'Approved'
+                              : 'Editing unavailable in this view'}
                         </span>
                       )}
                     </div>
@@ -648,11 +652,21 @@ export default function SavedSubmissionsPanel({
               />
               <div className="bf-submit-review-counter-row">
                 <span>10 characters minimum · 1,000 maximum</span>
-                <output className={submitSummary.trim().length >= 10 && submitSummary.length <= 1000 ? 'is-valid' : 'is-invalid'}>
+                <output
+                  className={
+                    submitSummary.trim().length >= 10 && submitSummary.length <= 1000
+                      ? 'is-valid'
+                      : 'is-invalid'
+                  }
+                >
                   {submitSummary.length.toLocaleString()} / 1,000
                 </output>
               </div>
-              {submitDialogError && <p className="bf-submit-review-error" role="alert">{submitDialogError}</p>}
+              {submitDialogError && (
+                <p className="bf-submit-review-error" role="alert">
+                  {submitDialogError}
+                </p>
+              )}
               <div className="bf-submit-review-actions">
                 <button
                   type="button"
@@ -669,7 +683,11 @@ export default function SavedSubmissionsPanel({
                 <button
                   type="submit"
                   className="bf-btn-primary"
-                  disabled={submittingId === pendingSubmit.id || submitSummary.trim().length < 10 || submitSummary.length > 1000}
+                  disabled={
+                    submittingId === pendingSubmit.id ||
+                    submitSummary.trim().length < 10 ||
+                    submitSummary.length > 1000
+                  }
                 >
                   {submittingId === pendingSubmit.id ? 'Submitting…' : 'Send to review'}
                 </button>
@@ -690,13 +708,15 @@ export default function SavedSubmissionsPanel({
               <div>
                 <span className="bf-discussion-eyebrow">CAMPAIGN DISCUSSION</span>
                 <h2 id="bf-discussion-title">{discussion.title}</h2>
-                <p>{statusLabel(discussion.status)} · {discussion.comments.length} comments</p>
+                <p>
+                  {statusLabel(discussion.status)} · {discussion.comments.length} comments
+                </p>
               </div>
               <div className="bf-discussion-header-actions">
                 <button
                   type="button"
                   className="bf-btn-secondary"
-                  disabled={discussionLoadingId !== null}
+                  disabled={discussionLoadingId !== null || discussionBusy}
                   onClick={() => void handleRefreshDiscussion()}
                 >
                   {discussionLoadingId === discussion.id ? 'Refreshing…' : 'Refresh comments'}
@@ -715,57 +735,103 @@ export default function SavedSubmissionsPanel({
               </div>
             </header>
 
-            {discussionNotice && <div className="bf-save-feedback success" role="status">{discussionNotice}</div>}
+            {error && (
+              <p className="alert" role="alert">
+                {error}
+              </p>
+            )}
+            {discussionNotice && (
+              <div className="bf-save-feedback success" role="status">
+                {discussionNotice}
+              </div>
+            )}
             <div className="bf-discussion-thread" aria-live="polite">
               {discussion.comments.length === 0 ? (
                 <div className="bf-discussion-empty">
                   <strong>No comments yet</strong>
-                  <p>Reviewer and manager comments will appear here as soon as they are posted. You can also leave a comment for the review team.</p>
+                  <p>
+                    Reviewer and manager comments will appear here as soon as they are posted. You can also
+                    leave a comment for the review team.
+                  </p>
                 </div>
-              ) : discussion.comments.map((comment) => (
-                <article className={`bf-discussion-comment${comment.body.startsWith('OVERRIDE REQUEST') ? ' bf-discussion-comment-override' : ''}${comment.body.startsWith('CHANGE REQUEST') ? ' bf-discussion-comment-request' : ''}${comment.body.startsWith('CREATOR UPDATE') ? ' bf-discussion-comment-update' : ''}`} key={comment.id}>
-                  <div className="bf-discussion-comment-meta">
-                    <strong>{comment.author?.name ?? 'Workspace member'}</strong>
-                    <span>{comment.author?.role ?? 'User'}</span>
-                    <time dateTime={comment.createdAt}>{new Date(comment.createdAt).toLocaleString()}</time>
-                  </div>
-                  {comment.body.startsWith('CREATOR UPDATE') ? (
-                    <>
-                      <span className="bf-creator-update-badge">Creator submission note</span>
-                      <div className="bf-creator-update-content">
-                        <p>{comment.body.split('\n').slice(1).join('\n').trim()}</p>
-                      </div>
-                    </>
-                  ) : comment.body.startsWith('CHANGE REQUEST') ? (
-                    <>
-                      <span className="bf-change-request-badge">Changes requested · action required</span>
-                      <div className="bf-change-request-content">
-                        <p>{comment.body.split('\n').slice(1).join('\n').trim()}</p>
-                      </div>
-                    </>
-                  ) : comment.body.startsWith('OVERRIDE DECISION') ? (
-                    <>
-                      <span className={`bf-override-decision-badge ${comment.body.includes('\nDecision: ACCEPTED\n') ? 'accepted' : 'rejected'}`}>
-                        {comment.body.includes('\nDecision: ACCEPTED\n') ? 'Override request accepted' : 'Override request rejected'}
-                      </span>
-                      <p>{comment.body.split('\n').find((line) => line.startsWith('Decision note: '))?.slice('Decision note: '.length)}</p>
-                    </>
-                  ) : comment.body.startsWith('OVERRIDE REQUEST') ? (
-                    <>
-                      <span className="bf-override-message-badge">Creator override request</span>
-                      <div className="bf-override-message-content">
-                        {comment.body.split('\n').slice(1).filter(Boolean).map((line, index) => {
-                          const separator = line.indexOf(':')
-                          return <p key={`${comment.id}-detail-${index}`}>{separator > 0 ? <><strong>{line.slice(0, separator + 1)}</strong> {line.slice(separator + 1).trim()}</> : line}</p>
-                        })}
-                      </div>
-                    </>
-                  ) : <p>{comment.body}</p>}
-                </article>
-              ))}
+              ) : (
+                discussion.comments.map((comment) => (
+                  <article
+                    className={`bf-discussion-comment${comment.body.startsWith('OVERRIDE REQUEST') ? ' bf-discussion-comment-override' : ''}${comment.body.startsWith('CHANGE REQUEST') ? ' bf-discussion-comment-request' : ''}${comment.body.startsWith('CREATOR UPDATE') ? ' bf-discussion-comment-update' : ''}`}
+                    key={comment.id}
+                  >
+                    <div className="bf-discussion-comment-meta">
+                      <strong>{comment.author?.name ?? 'Workspace member'}</strong>
+                      <span>{comment.author?.role ?? 'User'}</span>
+                      <time dateTime={comment.createdAt}>{new Date(comment.createdAt).toLocaleString()}</time>
+                    </div>
+                    {comment.body.startsWith('CREATOR UPDATE') ? (
+                      <>
+                        <span className="bf-creator-update-badge">Creator submission note</span>
+                        <div className="bf-creator-update-content">
+                          <p>{comment.body.split('\n').slice(1).join('\n').trim()}</p>
+                        </div>
+                      </>
+                    ) : comment.body.startsWith('CHANGE REQUEST') ? (
+                      <>
+                        <span className="bf-change-request-badge">Changes requested · action required</span>
+                        <div className="bf-change-request-content">
+                          <p>{comment.body.split('\n').slice(1).join('\n').trim()}</p>
+                        </div>
+                      </>
+                    ) : comment.body.startsWith('OVERRIDE DECISION') ? (
+                      <>
+                        <span
+                          className={`bf-override-decision-badge ${comment.body.includes('\nDecision: ACCEPTED\n') ? 'accepted' : 'rejected'}`}
+                        >
+                          {comment.body.includes('\nDecision: ACCEPTED\n')
+                            ? 'Override request accepted'
+                            : 'Override request rejected'}
+                        </span>
+                        <p>
+                          {comment.body
+                            .split('\n')
+                            .find((line) => line.startsWith('Decision note: '))
+                            ?.slice('Decision note: '.length)}
+                        </p>
+                      </>
+                    ) : comment.body.startsWith('OVERRIDE REQUEST') ? (
+                      <>
+                        <span className="bf-override-message-badge">Creator override request</span>
+                        <div className="bf-override-message-content">
+                          {comment.body
+                            .split('\n')
+                            .slice(1)
+                            .filter(Boolean)
+                            .map((line, index) => {
+                              const separator = line.indexOf(':')
+                              return (
+                                <p key={`${comment.id}-detail-${index}`}>
+                                  {separator > 0 ? (
+                                    <>
+                                      <strong>{line.slice(0, separator + 1)}</strong>{' '}
+                                      {line.slice(separator + 1).trim()}
+                                    </>
+                                  ) : (
+                                    line
+                                  )}
+                                </p>
+                              )
+                            })}
+                        </div>
+                      </>
+                    ) : (
+                      <p>{comment.body}</p>
+                    )}
+                  </article>
+                ))
+              )}
             </div>
 
-            <form className="bf-discussion-form" onSubmit={(event) => void handlePostDiscussionComment(event)}>
+            <form
+              className="bf-discussion-form"
+              onSubmit={(event) => void handlePostDiscussionComment(event)}
+            >
               <label htmlFor="bf-creator-discussion-input">Add a comment</label>
               <textarea
                 id="bf-creator-discussion-input"
@@ -778,7 +844,11 @@ export default function SavedSubmissionsPanel({
               />
               <div className="bf-discussion-form-footer">
                 <p>Comments stay attached to this campaign, regardless of its review status.</p>
-                <button type="submit" className="bf-btn-primary" disabled={discussionBusy || !discussionText.trim()}>
+                <button
+                  type="submit"
+                  className="bf-btn-primary"
+                  disabled={discussionBusy || !discussionText.trim()}
+                >
                   {discussionBusy ? 'Posting…' : 'Post comment'}
                 </button>
               </div>

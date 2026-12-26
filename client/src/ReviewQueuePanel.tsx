@@ -1,3 +1,4 @@
+import { request } from './lib/api'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { ImageAuditData } from './types/imageAudit'
 import ImageTextContrastReport from './ImageTextContrastReport'
@@ -43,9 +44,10 @@ interface Comment {
 }
 
 function findOverrideDecisionRecord(comments: Comment[], requestId: string) {
-  return comments.find((comment) =>
-    comment.body.startsWith('OVERRIDE DECISION\n') &&
-    comment.body.split('\n').includes(`Request ID: ${requestId}`),
+  return comments.find(
+    (comment) =>
+      comment.body.startsWith('OVERRIDE DECISION\n') &&
+      comment.body.split('\n').includes(`Request ID: ${requestId}`),
   )
 }
 
@@ -71,13 +73,16 @@ interface Detail extends Summary {
 }
 
 interface Props {
-  apiBaseUrl: string
   token: string
   initialSubmissionId?: string | null
   onInitialSelectionHandled?: () => void
 }
 
-export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionId = null, onInitialSelectionHandled }: Props) {
+export default function ReviewQueuePanel({
+  token,
+  initialSubmissionId = null,
+  onInitialSelectionHandled,
+}: Props) {
   const [queue, setQueue] = useState<Summary[]>([])
   const [selected, setSelected] = useState<Detail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -90,24 +95,36 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
   const [commentText, setCommentText] = useState('')
   const [queueView, setQueueView] = useState<'IN_REVIEW' | 'HISTORY'>('IN_REVIEW')
   const [pendingDecision, setPendingDecision] = useState<Decision | null>(null)
-  const [pendingOverrideDecision, setPendingOverrideDecision] = useState<{ requestId: string; decision: OverrideRequestDecision } | null>(null)
+  const [pendingOverrideDecision, setPendingOverrideDecision] = useState<{
+    requestId: string
+    decision: OverrideRequestDecision
+  } | null>(null)
   const [overrideDecisionNote, setOverrideDecisionNote] = useState('')
   const [overrideDecisionBusy, setOverrideDecisionBusy] = useState(false)
 
   const gateFindingCandidates = selected
-    ? [
-        ...selected.findings,
-        ...(selected.imageAuditData?.findings ?? []),
-      ]
+    ? [...selected.findings, ...(selected.imageAuditData?.findings ?? [])]
     : []
   const releaseGateFindings = gateFindingCandidates.filter((finding, index, all) => {
     if (finding.severity !== 'ERROR' && finding.severity !== 'WARNING') return false
-    const key = [finding.category, finding.severity, finding.ruleCode ?? '', finding.title.trim().toLowerCase()].join('|')
-    return all.findIndex((candidate) =>
-      candidate.severity === 'ERROR' || candidate.severity === 'WARNING'
-        ? [candidate.category, candidate.severity, candidate.ruleCode ?? '', candidate.title.trim().toLowerCase()].join('|') === key
-        : false,
-    ) === index
+    const key = [
+      finding.category,
+      finding.severity,
+      finding.ruleCode ?? '',
+      finding.title.trim().toLowerCase(),
+    ].join('|')
+    return (
+      all.findIndex((candidate) =>
+        candidate.severity === 'ERROR' || candidate.severity === 'WARNING'
+          ? [
+              candidate.category,
+              candidate.severity,
+              candidate.ruleCode ?? '',
+              candidate.title.trim().toLowerCase(),
+            ].join('|') === key
+          : false,
+      ) === index
+    )
   })
   const isMissingAltTextHardStop = (finding: { severity: string; category: string; title: string }) =>
     finding.severity === 'ERROR' &&
@@ -117,9 +134,7 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
   const highRiskFindings = releaseGateFindings.filter(
     (finding) => finding.severity === 'ERROR' && !isMissingAltTextHardStop(finding),
   )
-  const warningFindings = releaseGateFindings.filter(
-    (finding) => finding.severity === 'WARNING',
-  )
+  const warningFindings = releaseGateFindings.filter((finding) => finding.severity === 'WARNING')
   const approvalBlocked = hardStopFindings.length > 0
   const requiresReviewerOverride = highRiskFindings.length > 0 || warningFindings.length > 0
 
@@ -128,16 +143,13 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
     setError(null)
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/submissions`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const data = await response.json().catch(() => null) as {
+      const data = await request<{
         submissions?: Summary[]
         error?: string
-      } | null
+      }>(`/api/submissions`, {}, token)
 
-      if (!response.ok || !Array.isArray(data?.submissions)) {
-        throw new Error(data?.error ?? `Could not load queue (HTTP ${response.status}).`)
+      if (!Array.isArray(data?.submissions)) {
+        throw new Error(data?.error ?? `Could not load queue.`)
       }
 
       // Keep drafts in memory for manager-console deep links; the visible queue still filters them out.
@@ -147,7 +159,7 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
     } finally {
       setLoading(false)
     }
-  }, [apiBaseUrl, token])
+  }, [token])
 
   useEffect(() => {
     const timerId = window.setTimeout(() => {
@@ -157,30 +169,29 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
     return () => window.clearTimeout(timerId)
   }, [loadQueue])
 
-  const openSubmission = useCallback(async (item: Summary) => {
-    setOpeningId(item.id)
-    setError(null)
-    setNotice(null)
-    try {
-      const response = await fetch(
-        `${apiBaseUrl}/api/submissions/${encodeURIComponent(item.id)}`,
-        { headers: { Authorization: `Bearer ${token}` } },
-      )
-      const data = await response.json().catch(() => null) as {
-        submission?: Detail
-        error?: string
-      } | null
-      if (!response.ok || !data?.submission) throw new Error(data?.error ?? `Could not open submission (HTTP ${response.status}).`)
-      setSelected(data.submission)
-      setCommentText('')
-      setPendingOverrideDecision(null)
-      setOverrideDecisionNote('')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not open submission.')
-    } finally {
-      setOpeningId(null)
-    }
-  }, [apiBaseUrl, token])
+  const openSubmission = useCallback(
+    async (item: Summary) => {
+      setOpeningId(item.id)
+      setError(null)
+      setNotice(null)
+      try {
+        const data = await request<{
+          submission?: Detail
+          error?: string
+        }>(`/api/submissions/${encodeURIComponent(item.id)}`, {}, token)
+        if (!data?.submission) throw new Error(data?.error ?? `Could not open submission.`)
+        setSelected(data.submission)
+        setCommentText('')
+        setPendingOverrideDecision(null)
+        setOverrideDecisionNote('')
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not open submission.')
+      } finally {
+        setOpeningId(null)
+      }
+    },
+    [token],
+  )
 
   const openInitialSelection = useCallback(async () => {
     if (!initialSubmissionId || loading || handledInitialSelectionRef.current === initialSubmissionId) return
@@ -220,29 +231,26 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
     setNotice(null)
 
     try {
-      const response = await fetch(
-        `${apiBaseUrl}/api/submissions/${encodeURIComponent(selected.id)}/comments`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ body: commentText.trim() }),
-        },
-      )
-      const data = await response.json().catch(() => null) as {
+      const data = await request<{
         comment?: Comment
         error?: string
-      } | null
+      }>(
+        `/api/submissions/${encodeURIComponent(selected.id)}/comments`,
+        {
+          method: 'POST',
 
-      if (!response.ok || !data?.comment) {
-        throw new Error(data?.error ?? `Could not add comment (HTTP ${response.status}).`)
+          body: JSON.stringify({ body: commentText.trim() }),
+        },
+        token,
+      )
+
+      if (!data?.comment) {
+        throw new Error(data?.error ?? `Could not add comment.`)
       }
 
-      setSelected((current) => current
-        ? { ...current, comments: [...current.comments, data.comment!] }
-        : current)
+      setSelected((current) =>
+        current ? { ...current, comments: [...current.comments, data.comment!] } : current,
+      )
       setCommentText('')
       setNotice('Comment added.')
     } catch (err) {
@@ -266,29 +274,34 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
     setError(null)
     setNotice(null)
     try {
-      const response = await fetch(
-        `${apiBaseUrl}/api/submissions/${encodeURIComponent(selected.id)}/override-requests/${encodeURIComponent(pendingOverrideDecision.requestId)}/decision`,
+      const data = await request<{ comment?: Comment; error?: string }>(
+        `/api/submissions/${encodeURIComponent(selected.id)}/override-requests/${encodeURIComponent(pendingOverrideDecision.requestId)}/decision`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
+
           body: JSON.stringify({ decision: pendingOverrideDecision.decision, note }),
         },
+        token,
       )
-      const data = await response.json().catch(() => null) as { comment?: Comment; error?: string } | null
-      if (!response.ok || !data?.comment) {
-        throw new Error(data?.error ?? `Could not record override decision (HTTP ${response.status}).`)
+      if (!data?.comment) {
+        throw new Error(data?.error ?? `Could not record override decision.`)
       }
 
-      setSelected((current) => current && current.id === selected.id
-        ? { ...current, comments: [...current.comments, data.comment!] }
-        : current)
-      setQueue((current) => current.map((item) => item.id === selected.id
-        ? { ...item, _count: { ...item._count, comments: item._count.comments + 1 } }
-        : item))
-      setNotice(`Override request ${pendingOverrideDecision.decision.toLowerCase()}. The decision is recorded; release findings remain subject to the normal approval gate.`)
+      setSelected((current) =>
+        current && current.id === selected.id
+          ? { ...current, comments: [...current.comments, data.comment!] }
+          : current,
+      )
+      setQueue((current) =>
+        current.map((item) =>
+          item.id === selected.id
+            ? { ...item, _count: { ...item._count, comments: item._count.comments + 1 } }
+            : item,
+        ),
+      )
+      setNotice(
+        `Override request ${pendingOverrideDecision.decision.toLowerCase()}. The decision is recorded; release findings remain subject to the normal approval gate.`,
+      )
       setPendingOverrideDecision(null)
       setOverrideDecisionNote('')
     } catch (err) {
@@ -302,12 +315,20 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
     if (!selected || decisionBusy) return
 
     if (status === 'APPROVED' && approvalBlocked) {
-      setError('Approval is blocked because required image alt text is missing. Add meaningful alt text and run Image Audit again.')
+      setError(
+        'Approval is blocked because required image alt text is missing. Add meaningful alt text and run Image Audit again.',
+      )
       return
     }
 
-    if (status === 'APPROVED' && requiresReviewerOverride && commentText.trim().length < MIN_REVIEWER_OVERRIDE_LENGTH) {
-      setError(`Add a reviewer override reason of at least ${MIN_REVIEWER_OVERRIDE_LENGTH} characters. It will be linked to the findings being accepted.`)
+    if (
+      status === 'APPROVED' &&
+      requiresReviewerOverride &&
+      commentText.trim().length < MIN_REVIEWER_OVERRIDE_LENGTH
+    ) {
+      setError(
+        `Add a reviewer override reason of at least ${MIN_REVIEWER_OVERRIDE_LENGTH} characters. It will be linked to the findings being accepted.`,
+      )
       return
     }
 
@@ -325,13 +346,21 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
     if (!selected || decisionBusy) return
 
     if (status === 'APPROVED' && approvalBlocked) {
-      setError('Approval is blocked because required image alt text is missing. Add meaningful alt text and run Image Audit again.')
+      setError(
+        'Approval is blocked because required image alt text is missing. Add meaningful alt text and run Image Audit again.',
+      )
       setPendingDecision(null)
       return
     }
 
-    if (status === 'APPROVED' && requiresReviewerOverride && commentText.trim().length < MIN_REVIEWER_OVERRIDE_LENGTH) {
-      setError(`Add a reviewer override reason of at least ${MIN_REVIEWER_OVERRIDE_LENGTH} characters. It will be linked to the findings being accepted.`)
+    if (
+      status === 'APPROVED' &&
+      requiresReviewerOverride &&
+      commentText.trim().length < MIN_REVIEWER_OVERRIDE_LENGTH
+    ) {
+      setError(
+        `Add a reviewer override reason of at least ${MIN_REVIEWER_OVERRIDE_LENGTH} characters. It will be linked to the findings being accepted.`,
+      )
       setPendingDecision(null)
       return
     }
@@ -347,35 +376,31 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
     const title = selected.title
 
     try {
-      const response = await fetch(
-        `${apiBaseUrl}/api/submissions/${encodeURIComponent(selected.id)}/review`,
+      const data = await request<{
+        submission?: { id: string; status: string }
+        error?: string
+      }>(
+        `/api/submissions/${encodeURIComponent(selected.id)}/review`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
+
           body: JSON.stringify({
             status,
+            expectedUpdatedAt: selected.updatedAt,
             note: commentText.trim(),
           }),
         },
+        token,
       )
-      const data = await response.json().catch(() => null) as {
-        submission?: { id: string; status: string }
-        error?: string
-      } | null
 
-      if (!response.ok || !data?.submission) {
-        throw new Error(data?.error ?? `Could not record decision (HTTP ${response.status}).`)
+      if (!data?.submission) {
+        throw new Error(data?.error ?? `Could not record decision.`)
       }
 
       setSelected(null)
       setCommentText('')
       setPendingDecision(null)
-      setNotice(status === 'APPROVED'
-        ? `"${title}" was approved.`
-        : `"${title}" was returned for changes.`)
+      setNotice(status === 'APPROVED' ? `"${title}" was approved.` : `"${title}" was returned for changes.`)
       await loadQueue()
     } catch (err) {
       setPendingDecision(null)
@@ -394,9 +419,11 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [pendingDecision, decisionBusy])
 
-  const visibleQueue = queue.filter((item) => queueView === 'IN_REVIEW'
-    ? item.status === 'IN_REVIEW'
-    : item.status === 'APPROVED' || item.status === 'CHANGES_REQUESTED' || item.status === 'DRAFT')
+  const visibleQueue = queue.filter((item) =>
+    queueView === 'IN_REVIEW'
+      ? item.status === 'IN_REVIEW'
+      : item.status === 'APPROVED' || item.status === 'CHANGES_REQUESTED' || item.status === 'DRAFT',
+  )
   const reviewCount = queue.filter((item) => item.status === 'IN_REVIEW').length
   const historyCount = queue.filter((item) => item.status !== 'IN_REVIEW').length
   const historyLabel = queue.some((item) => item.status === 'DRAFT') ? 'History & drafts' : 'Review history'
@@ -405,10 +432,8 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
     <section className="bf-review-page">
       <div className="bf-review-header">
         <div>
-          <h1 className="bf-page-title">Review Queue</h1>
-          <p className="bf-page-subtitle">
-            Review pending campaigns, then find past comments and decisions under Review history.
-          </p>
+          <h1 className="bf-page-title">Review queue</h1>
+          <p className="bf-page-subtitle">Review campaigns, request changes and record decisions.</p>
         </div>
         <button
           type="button"
@@ -416,12 +441,20 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
           onClick={() => void loadQueue()}
           disabled={loading}
         >
-          {loading ? 'Refreshing…' : 'Refresh Queue'}
+          {loading ? 'Refreshing…' : 'Refresh queue'}
         </button>
       </div>
 
-      {error && <div className="bf-save-feedback error" role="alert">{error}</div>}
-      {notice && <div className="bf-save-feedback success" role="status">{notice}</div>}
+      {error && (
+        <div className="bf-save-feedback error" role="alert">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="bf-save-feedback success" role="status">
+          {notice}
+        </div>
+      )}
 
       {pendingDecision && selected && (
         <div
@@ -437,7 +470,10 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
             aria-labelledby="bf-decision-confirmation-title"
             aria-describedby="bf-decision-confirmation-description"
           >
-            <span className={`bf-decision-confirmation-mark ${pendingDecision === 'APPROVED' ? 'approve' : 'changes'}`} aria-hidden="true">
+            <span
+              className={`bf-decision-confirmation-mark ${pendingDecision === 'APPROVED' ? 'approve' : 'changes'}`}
+              aria-hidden="true"
+            >
               {pendingDecision === 'APPROVED' ? '✓' : '↺'}
             </span>
             <h2 id="bf-decision-confirmation-title">
@@ -503,10 +539,20 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
             <span>{visibleQueue.length}</span>
           </div>
           <div className="bf-review-tabs" aria-label="Review queue views">
-            <button type="button" className={queueView === 'IN_REVIEW' ? 'active' : ''} aria-pressed={queueView === 'IN_REVIEW'} onClick={() => setQueueView('IN_REVIEW')}>
+            <button
+              type="button"
+              className={queueView === 'IN_REVIEW' ? 'active' : ''}
+              aria-pressed={queueView === 'IN_REVIEW'}
+              onClick={() => setQueueView('IN_REVIEW')}
+            >
               Awaiting review <span>{reviewCount}</span>
             </button>
-            <button type="button" className={queueView === 'HISTORY' ? 'active' : ''} aria-pressed={queueView === 'HISTORY'} onClick={() => setQueueView('HISTORY')}>
+            <button
+              type="button"
+              className={queueView === 'HISTORY' ? 'active' : ''}
+              aria-pressed={queueView === 'HISTORY'}
+              onClick={() => setQueueView('HISTORY')}
+            >
               {historyLabel} <span>{historyCount}</span>
             </button>
           </div>
@@ -515,26 +561,41 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
             <p className="bf-review-empty">Loading campaigns…</p>
           ) : visibleQueue.length === 0 ? (
             <div className="bf-review-empty">
-              <h3>{queueView === 'IN_REVIEW' ? 'Queue is clear' : historyLabel === 'History & drafts' ? 'No other campaigns' : 'No review history yet'}</h3>
-              <p>{queueView === 'IN_REVIEW' ? 'New submissions awaiting a decision will appear here.' : 'Approved campaigns and campaigns returned for changes will appear here.'}</p>
+              <h3>
+                {queueView === 'IN_REVIEW'
+                  ? 'Queue is clear'
+                  : historyLabel === 'History & drafts'
+                    ? 'No other campaigns'
+                    : 'No review history yet'}
+              </h3>
+              <p>
+                {queueView === 'IN_REVIEW'
+                  ? 'New submissions awaiting a decision will appear here.'
+                  : 'Approved campaigns and campaigns returned for changes will appear here.'}
+              </p>
             </div>
-          ) : visibleQueue.map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              className={`bf-review-queue-item ${selected?.id === item.id ? 'active' : ''}`}
-              aria-busy={openingId === item.id}
-              disabled={openingId !== null || decisionBusy}
-              onClick={() => void openSubmission(item)}
-            >
-              <span className="bf-review-queue-status">{item.status.replace(/_/g, ' ')} · {item._count.findings} findings · {item._count.comments} comments</span>
-              <strong>{item.title}</strong>
-              <span className="bf-review-small">
-                {item.creator?.name ?? 'Creator'} · {item.brandProfile?.name ?? 'Brand'}
-              </span>
-              {openingId === item.id && <span className="bf-review-small">Opening…</span>}
-            </button>
-          ))}
+          ) : (
+            visibleQueue.map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                className={`bf-review-queue-item ${selected?.id === item.id ? 'active' : ''}`}
+                aria-busy={openingId === item.id}
+                disabled={openingId !== null || decisionBusy || commentBusy || overrideDecisionBusy}
+                onClick={() => void openSubmission(item)}
+              >
+                <span className="bf-review-queue-status">
+                  {item.status.replace(/_/g, ' ')} · {item._count.findings} findings · {item._count.comments}{' '}
+                  comments
+                </span>
+                <strong>{item.title}</strong>
+                <span className="bf-review-small">
+                  {item.creator?.name ?? 'Creator'} · {item.brandProfile?.name ?? 'Brand'}
+                </span>
+                {openingId === item.id && <span className="bf-review-small">Opening…</span>}
+              </button>
+            ))
+          )}
         </aside>
 
         <div className="bf-review-detail" aria-busy={openingId !== null}>
@@ -559,8 +620,13 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
             </div>
           ) : !selected ? (
             <div className="bf-review-empty bf-review-detail-empty">
-              <h2>Select a submission</h2>
-              <p>Choose an item from the queue to inspect its copy and saved findings.</p>
+              <div className="vista" />
+              <h2>{visibleQueue.length ? 'Select a campaign' : 'No campaigns in this view'}</h2>
+              <p>
+                {visibleQueue.length
+                  ? 'Open a campaign to see the copy, artwork and audit findings.'
+                  : 'Choose another view or check back when your team has submitted work.'}
+              </p>
             </div>
           ) : (
             <>
@@ -570,7 +636,8 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
                 <p>
                   {selected.creator?.name ?? 'Creator'}
                   {selected.brandProfile?.name ? ` · ${selected.brandProfile.name}` : ''}
-                  {' · '}{selected.revisions.length} revision(s)
+                  {' · '}
+                  {selected.revisions.length} revision(s)
                 </p>
               </header>
 
@@ -579,23 +646,26 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
                   <h3>Release compliance gate</h3>
                   <article className="bf-review-finding">
                     <div className="bf-review-finding-top">
-                      <strong className={`bf-review-severity ${
-                        approvalBlocked || highRiskFindings.length > 0
-                          ? 'error'
-                          : warningFindings.length > 0
-                            ? 'warning'
-                            : 'info'
-                      }`}>
+                      <strong
+                        className={`bf-review-severity ${
+                          approvalBlocked || highRiskFindings.length > 0
+                            ? 'error'
+                            : warningFindings.length > 0
+                              ? 'warning'
+                              : 'info'
+                        }`}
+                      >
                         {approvalBlocked
                           ? 'Blocked · required alt text missing'
                           : highRiskFindings.length > 0
                             ? 'High-risk review required'
                             : warningFindings.length > 0
-                            ? 'Reviewer sign-off required'
-                            : 'Ready for approval'}
+                              ? 'Reviewer sign-off required'
+                              : 'Ready for approval'}
                       </strong>
                       <span>
-                        {hardStopFindings.length} hard stop(s) · {highRiskFindings.length} high-risk · {warningFindings.length} warning(s)
+                        {hardStopFindings.length} hard stop(s) · {highRiskFindings.length} high-risk ·{' '}
+                        {warningFindings.length} warning(s)
                       </span>
                     </div>
                     <p>
@@ -610,14 +680,24 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
                     <ul className="bf-release-gate-finding-list">
                       {releaseGateFindings.map((finding, index) => (
                         <li key={`gate-${finding.ruleCode ?? 'rule'}-${finding.title}-${index}`}>
-                          <span>{isMissingAltTextHardStop(finding) ? 'Hard stop' : finding.severity === 'ERROR' ? 'High risk' : 'Warning'}</span>
+                          <span>
+                            {isMissingAltTextHardStop(finding)
+                              ? 'Hard stop'
+                              : finding.severity === 'ERROR'
+                                ? 'High risk'
+                                : 'Warning'}
+                          </span>
                           <strong>{finding.title}</strong>
                           {finding.ruleCode && <code>{finding.ruleCode}</code>}
                         </li>
                       ))}
                     </ul>
                   )}
-                  <p className="bf-review-note-hint">Hard stops apply to missing required alt text, missing or stale audit receipts, incomplete image assets, and unavailable required semantic checks. A reviewer note cannot bypass them.</p>
+                  <p className="bf-review-note-hint">
+                    Hard stops apply to missing required alt text, missing or stale audit receipts, incomplete
+                    image assets, and unavailable required semantic checks. A reviewer note cannot bypass
+                    them.
+                  </p>
                 </section>
               )}
 
@@ -634,61 +714,134 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
                 currentImageAltText={selected.imageAltText}
               />
 
-              {(selected.imageUrl || selected.imageAuditData || selected.imageName || selected.imageAltText) && (
+              {(selected.imageUrl ||
+                selected.imageAuditData ||
+                selected.imageName ||
+                selected.imageAltText) && (
                 <section className="bf-review-section">
                   <h3>Campaign image &amp; alt-text audit</h3>
                   {selected.imageUrl && (
                     <figure className="bf-review-image-preview">
                       <img
                         src={selected.imageUrl}
-                        alt={selected.imageAltText?.trim() || selected.imageName || `Campaign image for ${selected.title}`}
+                        alt={
+                          selected.imageAltText?.trim() ||
+                          selected.imageName ||
+                          `Campaign image for ${selected.title}`
+                        }
                         loading="lazy"
                       />
-                      <figcaption>{selected.imageName || "Campaign image"}</figcaption>
+                      <figcaption>{selected.imageName || 'Campaign image'}</figcaption>
                     </figure>
                   )}
                   <p>
                     <b>Image:</b>{' '}
-                    {selected.imageName ??
-                      selected.imageAuditData?.image.name ??
-                      'Image metadata saved'}
+                    {selected.imageName ?? selected.imageAuditData?.image.name ?? 'Image metadata saved'}
                   </p>
                   <p>
-                    <b>Alt text:</b>{' '}
-                    {selected.imageAltText?.trim() || 'No alt text supplied.'}
+                    <b>Alt text:</b> {selected.imageAltText?.trim() || 'No alt text supplied.'}
                   </p>
 
                   {selected.imageAuditData ? (
                     <>
                       {selected.imageAuditData.logoVerification && (
-                        <section className={`bf-logo-verification-card outcome-${selected.imageAuditData.logoVerification.outcome.toLowerCase()}`} aria-label="Brand logo verification">
+                        <section
+                          className={`bf-logo-verification-card outcome-${selected.imageAuditData.logoVerification.outcome.toLowerCase()}`}
+                          aria-label="Brand logo verification"
+                        >
                           <div className="bf-logo-verification-heading">
-                            <div><span className="bf-logo-verification-eyebrow">OFFICIAL BRAND ASSET</span><h3>Logo verification</h3></div>
-                            <span className={`bf-logo-verification-badge outcome-${selected.imageAuditData.logoVerification.outcome.toLowerCase()}`}>
-                              {selected.imageAuditData.logoVerification.outcome === 'NOT_CONFIGURED' ? 'Not configured' : selected.imageAuditData.logoVerification.outcome.replace(/_/g, ' ')}
+                            <div>
+                              <span className="bf-logo-verification-eyebrow">OFFICIAL BRAND ASSET</span>
+                              <h3>Logo verification</h3>
+                            </div>
+                            <span
+                              className={`bf-logo-verification-badge outcome-${selected.imageAuditData.logoVerification.outcome.toLowerCase()}`}
+                            >
+                              {selected.imageAuditData.logoVerification.outcome === 'NOT_CONFIGURED'
+                                ? 'Not configured'
+                                : selected.imageAuditData.logoVerification.outcome.replace(/_/g, ' ')}
                             </span>
                           </div>
                           {selected.imageAuditData.logoVerification.referenceLogo && (
                             <div className="bf-logo-reference-row">
-                              <img src={selected.imageAuditData.logoVerification.referenceLogo.secureUrl} alt={`Approved reference: ${selected.imageAuditData.logoVerification.referenceLogo.name}`} loading="lazy" />
-                              <div><strong>{selected.imageAuditData.logoVerification.referenceLogo.name}</strong><p>{selected.imageAuditData.logoVerification.referenceLogo.expectedWordmark ? `Expected wordmark: ${selected.imageAuditData.logoVerification.referenceLogo.expectedWordmark}` : 'No expected wordmark configured'}</p><small>{selected.imageAuditData.logoVerification.required ? 'Logo required' : 'Logo optional'} · {selected.imageAuditData.logoVerification.confidence.toLowerCase()} confidence</small></div>
+                              <><img key={selected.imageAuditData.logoVerification.referenceLogo.secureUrl} onError={e => { e.currentTarget.hidden = true }}
+                                src={selected.imageAuditData.logoVerification.referenceLogo.secureUrl}
+                                alt={`Approved reference: ${selected.imageAuditData.logoVerification.referenceLogo.name}`}
+                                loading="lazy"
+                              /><small className="bf-logo-fallback">Logo unavailable</small></>
+                              <div>
+                                <strong>{selected.imageAuditData.logoVerification.referenceLogo.name}</strong>
+                                <p>
+                                  {selected.imageAuditData.logoVerification.referenceLogo.expectedWordmark
+                                    ? `Expected wordmark: ${selected.imageAuditData.logoVerification.referenceLogo.expectedWordmark}`
+                                    : 'No expected wordmark configured'}
+                                </p>
+                                <small>
+                                  {selected.imageAuditData.logoVerification.required
+                                    ? 'Logo required'
+                                    : 'Logo optional'}{' '}
+                                  · {selected.imageAuditData.logoVerification.confidence.toLowerCase()}{' '}
+                                  confidence
+                                </small>
+                              </div>
                             </div>
                           )}
-                          <p className="bf-logo-verification-summary">{selected.imageAuditData.logoVerification.summary}</p>
+                          <p className="bf-logo-verification-summary">
+                            {selected.imageAuditData.logoVerification.summary}
+                          </p>
                           <div className="bf-logo-check-grid">
-                            <span><small>Logo detected</small><strong>{selected.imageAuditData.logoVerification.outcome === 'NOT_CONFIGURED' ? 'Not checked' : selected.imageAuditData.logoVerification.outcome === 'NEEDS_REVIEW' ? 'Needs review' : selected.imageAuditData.logoVerification.logoDetected ? 'Yes' : 'No'}</strong></span>
-                            <span><small>Wordmark</small><strong>{selected.imageAuditData.logoVerification.wordmarkStatus.replace(/_/g, ' ')}</strong></span>
-                            <span><small>Logo colors</small><strong>{selected.imageAuditData.logoVerification.colorStatus.replace(/_/g, ' ')}</strong></span>
-                            <span><small>Integrity</small><strong>{selected.imageAuditData.logoVerification.integrityStatus.replace(/_/g, ' ')}</strong></span>
+                            <span>
+                              <small>Logo detected</small>
+                              <strong>
+                                {selected.imageAuditData.logoVerification.outcome === 'NOT_CONFIGURED'
+                                  ? 'Not checked'
+                                  : selected.imageAuditData.logoVerification.outcome === 'NEEDS_REVIEW'
+                                    ? 'Needs review'
+                                    : selected.imageAuditData.logoVerification.logoDetected
+                                      ? 'Yes'
+                                      : 'No'}
+                              </strong>
+                            </span>
+                            <span>
+                              <small>Wordmark</small>
+                              <strong>
+                                {selected.imageAuditData.logoVerification.wordmarkStatus.replace(/_/g, ' ')}
+                              </strong>
+                            </span>
+                            <span>
+                              <small>Logo colors</small>
+                              <strong>
+                                {selected.imageAuditData.logoVerification.colorStatus.replace(/_/g, ' ')}
+                              </strong>
+                            </span>
+                            <span>
+                              <small>Integrity</small>
+                              <strong>
+                                {selected.imageAuditData.logoVerification.integrityStatus.replace(/_/g, ' ')}
+                              </strong>
+                            </span>
                           </div>
-                          {selected.imageAuditData.logoVerification.evidence.length > 0 && <ul className="bf-logo-verification-list">{selected.imageAuditData.logoVerification.evidence.map((item, index) => <li key={`review-logo-evidence-${index}`}>{item}</li>)}</ul>}
-                          {selected.imageAuditData.logoVerification.suggestions.length > 0 && <ul className="bf-logo-verification-list suggestions">{selected.imageAuditData.logoVerification.suggestions.map((item, index) => <li key={`review-logo-suggestion-${index}`}>{item}</li>)}</ul>}
+                          {selected.imageAuditData.logoVerification.evidence.length > 0 && (
+                            <ul className="bf-logo-verification-list">
+                              {selected.imageAuditData.logoVerification.evidence.map((item, index) => (
+                                <li key={`review-logo-evidence-${index}`}>{item}</li>
+                              ))}
+                            </ul>
+                          )}
+                          {selected.imageAuditData.logoVerification.suggestions.length > 0 && (
+                            <ul className="bf-logo-verification-list suggestions">
+                              {selected.imageAuditData.logoVerification.suggestions.map((item, index) => (
+                                <li key={`review-logo-suggestion-${index}`}>{item}</li>
+                              ))}
+                            </ul>
+                          )}
                         </section>
                       )}
-                      <ImageTextContrastReport analysis={selected.imageAuditData?.image.textContrastAnalysis} />
+                      <ImageTextContrastReport
+                        analysis={selected.imageAuditData?.image.textContrastAnalysis}
+                      />
                       <p>
-                        <b>Image audit findings:</b>{' '}
-                        {selected.imageAuditData.totalFindings}
+                        <b>Image audit findings:</b> {selected.imageAuditData.totalFindings}
                         {selected.imageAuditData.image.colorAnalysis
                           ? selected.imageAuditData.totalFindings === 0
                             ? ' — no configured image rules were triggered; this is not a full accessibility certification.'
@@ -702,12 +855,18 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
                             ? `${selected.imageAuditData.image.colorAnalysis.filter((item) => item.matchesPalette).length} of ${selected.imageAuditData.image.colorAnalysis.length} dominant colors within palette tolerance`
                             : 'This saved audit predates per-color palette comparison; re-run Image Audit for detailed matching.'}
                         </strong>
-                        <span>Palette comparison is a simple RGB similarity check, not a full visual or WCAG assessment.</span>
+                        <span>
+                          Palette comparison is a simple RGB similarity check, not a full visual or WCAG
+                          assessment.
+                        </span>
                       </div>
                       {selected.imageAuditData.image.colorAnalysis ? (
                         <div className="bf-color-audit-list bf-color-audit-list-review">
                           {selected.imageAuditData.image.colorAnalysis.map((item) => (
-                            <div className={`bf-color-audit-item ${!item.nearestApprovedColor ? 'is-no-palette' : item.matchesPalette ? 'is-match' : 'is-off-palette'}`} key={`review-color-${item.color}`}>
+                            <div
+                              className={`bf-color-audit-item ${!item.nearestApprovedColor ? 'is-no-palette' : item.matchesPalette ? 'is-match' : 'is-off-palette'}`}
+                              key={`review-color-${item.color}`}
+                            >
                               <span className="bf-swatch-color" style={{ backgroundColor: item.color }} />
                               <div className="bf-color-audit-copy">
                                 <strong>{item.color}</strong>
@@ -755,18 +914,47 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
                             <code>{finding.ruleCode}</code>
                           </div>
                           <h4>{finding.title}</h4>
-                          <p>{finding.ruleCode === 'ACCESSIBILITY-02'
-                            ? getReadableImageFindingCopy(finding, selected.imageAuditData?.image.textContrastAnalysis).summary
-                            : finding.message}</p>
+                          <p>
+                            {finding.ruleCode === 'ACCESSIBILITY-02'
+                              ? getReadableImageFindingCopy(
+                                  finding,
+                                  selected.imageAuditData?.image.textContrastAnalysis,
+                                ).summary
+                              : finding.message}
+                          </p>
                           {finding.ruleCode === 'ACCESSIBILITY-02' ? (
                             <>
-                              <p><b>What we found:</b> {getReadableImageFindingCopy(finding, selected.imageAuditData?.image.textContrastAnalysis).whatFound}</p>
-                              <p><b>What to do:</b> {getReadableImageFindingCopy(finding, selected.imageAuditData?.image.textContrastAnalysis).whatToDo}</p>
+                              <p>
+                                <b>What we found:</b>{' '}
+                                {
+                                  getReadableImageFindingCopy(
+                                    finding,
+                                    selected.imageAuditData?.image.textContrastAnalysis,
+                                  ).whatFound
+                                }
+                              </p>
+                              <p>
+                                <b>What to do:</b>{' '}
+                                {
+                                  getReadableImageFindingCopy(
+                                    finding,
+                                    selected.imageAuditData?.image.textContrastAnalysis,
+                                  ).whatToDo
+                                }
+                              </p>
                             </>
                           ) : (
                             <>
-                              {finding.evidence && <p><b>What we found:</b> {finding.evidence}</p>}
-                              {finding.suggestion && <p><b>What to do:</b> {finding.suggestion}</p>}
+                              {finding.evidence && (
+                                <p>
+                                  <b>What we found:</b> {finding.evidence}
+                                </p>
+                              )}
+                              {finding.suggestion && (
+                                <p>
+                                  <b>What to do:</b> {finding.suggestion}
+                                </p>
+                              )}
                             </>
                           )}
                         </article>
@@ -784,132 +972,246 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
                 <h3>Saved findings ({selected.findings.length})</h3>
                 {selected.findings.length === 0 ? (
                   <p className="bf-review-small">No findings were saved.</p>
-                ) : selected.findings.map((finding) => (
-                  <article className="bf-review-finding" key={finding.id}>
-                    <div className="bf-review-finding-top">
-                      <span>{finding.category}</span>
-                      <strong className={`bf-review-severity ${finding.severity.toLowerCase()}`}>
-                        {finding.severity}
-                      </strong>
-                      {finding.ruleCode && <code>{finding.ruleCode}</code>}
-                    </div>
-                    <h4>{finding.title}</h4>
-                    <p>{finding.message}</p>
-                    {finding.evidence && <p><b>Evidence:</b> {finding.evidence}</p>}
-                    {finding.suggestion && <p><b>Suggestion:</b> {finding.suggestion}</p>}
-                  </article>
-                ))}
+                ) : (
+                  selected.findings.map((finding) => (
+                    <article className="bf-review-finding" key={finding.id}>
+                      <div className="bf-review-finding-top">
+                        <span>{finding.category}</span>
+                        <strong className={`bf-review-severity ${finding.severity.toLowerCase()}`}>
+                          {finding.severity}
+                        </strong>
+                        {finding.ruleCode && <code>{finding.ruleCode}</code>}
+                      </div>
+                      <h4>{finding.title}</h4>
+                      <p>{finding.message}</p>
+                      {finding.evidence && (
+                        <p>
+                          <b>Evidence:</b> {finding.evidence}
+                        </p>
+                      )}
+                      {finding.suggestion && (
+                        <p>
+                          <b>Suggestion:</b> {finding.suggestion}
+                        </p>
+                      )}
+                    </article>
+                  ))
+                )}
               </section>
 
-              {selected.status === 'APPROVED' && (
-                <ReleasePassportCard passport={selected.releasePassport} apiBaseUrl={apiBaseUrl} />
-              )}
+              {selected.status === 'APPROVED' && <ReleasePassportCard passport={selected.releasePassport} />}
 
               <section className="bf-review-section">
                 <h3>Comments &amp; activity ({selected.comments.length})</h3>
                 {selected.comments.length === 0 ? (
-                  <p className="bf-review-small">No comments yet. Comments and decision notes will be kept together here.</p>
-                ) : selected.comments.map((comment) => (
-                  <article className={`bf-review-comment${comment.body.startsWith('OVERRIDE REQUEST') ? ' bf-review-comment-override' : ''}${comment.body.startsWith('CHANGE REQUEST') ? ' bf-review-comment-request' : ''}${comment.body.startsWith('CREATOR UPDATE') ? ' bf-review-comment-update' : ''}`} key={comment.id}>
-                    <div className="bf-review-comment-meta">
-                      <strong>{comment.author?.name ?? 'User'}</strong>
-                      <span>{comment.author?.role ?? ''}</span>
-                      <time>{new Date(comment.createdAt).toLocaleString()}</time>
-                    </div>
-                    {comment.body.startsWith('CREATOR UPDATE') ? (
-                      <>
-                        <span className="bf-creator-update-badge">Creator submission note</span>
-                        <div className="bf-creator-update-content">
-                          <p>{comment.body.split('\n').slice(1).join('\n').trim()}</p>
-                        </div>
-                      </>
-                    ) : comment.body.startsWith('CHANGE REQUEST') ? (
-                      <>
-                        <span className="bf-change-request-badge">Changes requested · creator action required</span>
-                        <div className="bf-change-request-content">
-                          <p>{comment.body.split('\n').slice(1).join('\n').trim()}</p>
-                        </div>
-                      </>
-                    ) : comment.body.startsWith('OVERRIDE REQUEST') ? (
-                      <>
-                        <span className="bf-override-message-badge">Creator override request</span>
-                        {comment.overrideReasonCategory && (
-                          <div className="bf-override-category-summary">
-                            <span>Reason category</span>
-                            <strong>
-                              {comment.overrideReasonCategory === 'RULE_UNCLEAR'
-                                ? 'Rule Unclear'
-                                : comment.overrideReasonCategory === 'CHANNEL_EXCEPTION'
-                                  ? 'Channel Exception'
-                                  : 'False Positive'}
-                            </strong>
+                  <p className="bf-review-small">
+                    No comments yet. Comments and decision notes will be kept together here.
+                  </p>
+                ) : (
+                  selected.comments.map((comment) => (
+                    <article
+                      className={`bf-review-comment${comment.body.startsWith('OVERRIDE REQUEST') ? ' bf-review-comment-override' : ''}${comment.body.startsWith('CHANGE REQUEST') ? ' bf-review-comment-request' : ''}${comment.body.startsWith('CREATOR UPDATE') ? ' bf-review-comment-update' : ''}`}
+                      key={comment.id}
+                    >
+                      <div className="bf-review-comment-meta">
+                        <strong>{comment.author?.name ?? 'User'}</strong>
+                        <span>{comment.author?.role ?? ''}</span>
+                        <time>{new Date(comment.createdAt).toLocaleString()}</time>
+                      </div>
+                      {comment.body.startsWith('CREATOR UPDATE') ? (
+                        <>
+                          <span className="bf-creator-update-badge">Creator submission note</span>
+                          <div className="bf-creator-update-content">
+                            <p>{comment.body.split('\n').slice(1).join('\n').trim()}</p>
                           </div>
-                        )}
-                        <div className="bf-override-message-content">
-                          {comment.body.split('\n').slice(1).filter(Boolean).map((line, index) => {
-                            const separator = line.indexOf(':')
-                            return <p key={`${comment.id}-detail-${index}`}>{separator > 0 ? <><strong>{line.slice(0, separator + 1)}</strong> {line.slice(separator + 1).trim()}</> : line}</p>
-                          })}
-                        </div>
-                        {findOverrideDecisionRecord(selected.comments, comment.id) ? (
-                          <>
-                            <span className={`bf-override-decision-badge ${findOverrideDecisionRecord(selected.comments, comment.id)?.body.includes('\nDecision: ACCEPTED\n') ? 'accepted' : 'rejected'}`}>
-                              {findOverrideDecisionRecord(selected.comments, comment.id)?.body.includes('\nDecision: ACCEPTED\n') ? 'Request accepted' : 'Request rejected'}
-                            </span>
-                            <p>{findOverrideDecisionRecord(selected.comments, comment.id)?.body.split('\n').find((line) => line.startsWith('Decision note: '))?.slice('Decision note: '.length)}</p>
-                          </>
-                        ) : selected.status === 'IN_REVIEW' && (
-                          pendingOverrideDecision?.requestId === comment.id ? (
-                            <form className="bf-override-decision-form" onSubmit={(event) => void submitOverrideRequestDecision(event)}>
-                              <label htmlFor={`bf-override-decision-note-${comment.id}`}>Decision rationale</label>
-                              <textarea
-                                id={`bf-override-decision-note-${comment.id}`}
-                                rows={3}
-                                minLength={10}
-                                maxLength={1000}
-                                required
-                                value={overrideDecisionNote}
-                                onChange={(event) => setOverrideDecisionNote(event.target.value)}
-                                placeholder="Explain why the request is accepted or rejected…"
-                                disabled={overrideDecisionBusy}
-                              />
-                              <small>A decision records reviewer acknowledgement only. Active findings remain subject to the normal approval gate.</small>
+                        </>
+                      ) : comment.body.startsWith('CHANGE REQUEST') ? (
+                        <>
+                          <span className="bf-change-request-badge">
+                            Changes requested · creator action required
+                          </span>
+                          <div className="bf-change-request-content">
+                            <p>{comment.body.split('\n').slice(1).join('\n').trim()}</p>
+                          </div>
+                        </>
+                      ) : comment.body.startsWith('OVERRIDE REQUEST') ? (
+                        <>
+                          <span className="bf-override-message-badge">Creator override request</span>
+                          {comment.overrideReasonCategory && (
+                            <div className="bf-override-category-summary">
+                              <span>Reason category</span>
+                              <strong>
+                                {comment.overrideReasonCategory === 'RULE_UNCLEAR'
+                                  ? 'Rule Unclear'
+                                  : comment.overrideReasonCategory === 'CHANNEL_EXCEPTION'
+                                    ? 'Channel Exception'
+                                    : 'False Positive'}
+                              </strong>
+                            </div>
+                          )}
+                          <div className="bf-override-message-content">
+                            {comment.body
+                              .split('\n')
+                              .slice(1)
+                              .filter(Boolean)
+                              .map((line, index) => {
+                                const separator = line.indexOf(':')
+                                return (
+                                  <p key={`${comment.id}-detail-${index}`}>
+                                    {separator > 0 ? (
+                                      <>
+                                        <strong>{line.slice(0, separator + 1)}</strong>{' '}
+                                        {line.slice(separator + 1).trim()}
+                                      </>
+                                    ) : (
+                                      line
+                                    )}
+                                  </p>
+                                )
+                              })}
+                          </div>
+                          {findOverrideDecisionRecord(selected.comments, comment.id) ? (
+                            <>
+                              <span
+                                className={`bf-override-decision-badge ${findOverrideDecisionRecord(selected.comments, comment.id)?.body.includes('\nDecision: ACCEPTED\n') ? 'accepted' : 'rejected'}`}
+                              >
+                                {findOverrideDecisionRecord(selected.comments, comment.id)?.body.includes(
+                                  '\nDecision: ACCEPTED\n',
+                                )
+                                  ? 'Request accepted'
+                                  : 'Request rejected'}
+                              </span>
+                              <p>
+                                {findOverrideDecisionRecord(selected.comments, comment.id)
+                                  ?.body.split('\n')
+                                  .find((line) => line.startsWith('Decision note: '))
+                                  ?.slice('Decision note: '.length)}
+                              </p>
+                            </>
+                          ) : (
+                            selected.status === 'IN_REVIEW' &&
+                            (pendingOverrideDecision?.requestId === comment.id ? (
+                              <form
+                                className="bf-override-decision-form"
+                                onSubmit={(event) => void submitOverrideRequestDecision(event)}
+                              >
+                                <label htmlFor={`bf-override-decision-note-${comment.id}`}>
+                                  Decision rationale
+                                </label>
+                                <textarea
+                                  id={`bf-override-decision-note-${comment.id}`}
+                                  rows={3}
+                                  minLength={10}
+                                  maxLength={1000}
+                                  required
+                                  value={overrideDecisionNote}
+                                  onChange={(event) => setOverrideDecisionNote(event.target.value)}
+                                  placeholder="Explain why the request is accepted or rejected…"
+                                  disabled={overrideDecisionBusy}
+                                />
+                                <small>
+                                  A decision records reviewer acknowledgement only. Active findings remain
+                                  subject to the normal approval gate.
+                                </small>
+                                <div className="bf-override-decision-actions">
+                                  <button
+                                    type="button"
+                                    className="bf-btn-secondary"
+                                    disabled={overrideDecisionBusy}
+                                    onClick={() => {
+                                      setPendingOverrideDecision(null)
+                                      setOverrideDecisionNote('')
+                                    }}
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="submit"
+                                    className="bf-btn-primary"
+                                    disabled={overrideDecisionBusy || overrideDecisionNote.trim().length < 10}
+                                  >
+                                    {overrideDecisionBusy
+                                      ? 'Saving…'
+                                      : `Confirm ${pendingOverrideDecision.decision === 'ACCEPTED' ? 'acceptance' : 'rejection'}`}
+                                  </button>
+                                </div>
+                              </form>
+                            ) : (
                               <div className="bf-override-decision-actions">
-                                <button type="button" className="bf-btn-secondary" disabled={overrideDecisionBusy} onClick={() => { setPendingOverrideDecision(null); setOverrideDecisionNote('') }}>Cancel</button>
-                                <button type="submit" className="bf-btn-primary" disabled={overrideDecisionBusy || overrideDecisionNote.trim().length < 10}>
-                                  {overrideDecisionBusy ? 'Saving…' : `Confirm ${pendingOverrideDecision.decision === 'ACCEPTED' ? 'acceptance' : 'rejection'}`}
+                                <button
+                                  type="button"
+                                  className="bf-btn-secondary"
+                                  disabled={overrideDecisionBusy}
+                                  onClick={() => {
+                                    setPendingOverrideDecision({
+                                      requestId: comment.id,
+                                      decision: 'ACCEPTED',
+                                    })
+                                    setOverrideDecisionNote('')
+                                    setError(null)
+                                  }}
+                                >
+                                  Accept request
+                                </button>
+                                <button
+                                  type="button"
+                                  className="bf-btn-secondary"
+                                  disabled={overrideDecisionBusy}
+                                  onClick={() => {
+                                    setPendingOverrideDecision({
+                                      requestId: comment.id,
+                                      decision: 'REJECTED',
+                                    })
+                                    setOverrideDecisionNote('')
+                                    setError(null)
+                                  }}
+                                >
+                                  Reject request
                                 </button>
                               </div>
-                            </form>
-                          ) : (
-                            <div className="bf-override-decision-actions">
-                              <button type="button" className="bf-btn-secondary" disabled={overrideDecisionBusy} onClick={() => { setPendingOverrideDecision({ requestId: comment.id, decision: 'ACCEPTED' }); setOverrideDecisionNote(''); setError(null) }}>Accept request</button>
-                              <button type="button" className="bf-btn-secondary" disabled={overrideDecisionBusy} onClick={() => { setPendingOverrideDecision({ requestId: comment.id, decision: 'REJECTED' }); setOverrideDecisionNote(''); setError(null) }}>Reject request</button>
-                            </div>
-                          )
-                        )}
-                      </>
-                    ) : comment.body.startsWith('OVERRIDE DECISION') ? (
-                      <>
-                        <span className={`bf-override-decision-badge ${comment.body.includes('\nDecision: ACCEPTED\n') ? 'accepted' : 'rejected'}`}>
-                          {comment.body.includes('\nDecision: ACCEPTED\n') ? 'Override request accepted' : 'Override request rejected'}
-                        </span>
-                        <p>{comment.body.split('\n').find((line) => line.startsWith('Decision note: '))?.slice('Decision note: '.length)}</p>
-                      </>
-                    ) : comment.body.startsWith('REVIEWER OVERRIDE') ? (
-                      <>
-                        <span className="bf-override-message-badge">Reviewer override · signed into Release Passport</span>
-                        <p className="bf-review-override-text">{comment.body.replace(/^REVIEWER OVERRIDE:?\s*/, '')}</p>
-                      </>
-                    ) : <p>{comment.body}</p>}
-                  </article>
-                ))}
+                            ))
+                          )}
+                        </>
+                      ) : comment.body.startsWith('OVERRIDE DECISION') ? (
+                        <>
+                          <span
+                            className={`bf-override-decision-badge ${comment.body.includes('\nDecision: ACCEPTED\n') ? 'accepted' : 'rejected'}`}
+                          >
+                            {comment.body.includes('\nDecision: ACCEPTED\n')
+                              ? 'Override request accepted'
+                              : 'Override request rejected'}
+                          </span>
+                          <p>
+                            {comment.body
+                              .split('\n')
+                              .find((line) => line.startsWith('Decision note: '))
+                              ?.slice('Decision note: '.length)}
+                          </p>
+                        </>
+                      ) : comment.body.startsWith('REVIEWER OVERRIDE') ? (
+                        <>
+                          <span className="bf-override-message-badge">
+                            Reviewer override · signed into Release Passport
+                          </span>
+                          <p className="bf-review-override-text">
+                            {comment.body.replace(/^REVIEWER OVERRIDE:?\s*/, '')}
+                          </p>
+                        </>
+                      ) : (
+                        <p>{comment.body}</p>
+                      )}
+                    </article>
+                  ))
+                )}
 
                 {selected.status === 'IN_REVIEW' ? (
-                  <form className="bf-review-comment-form" onSubmit={(event) => {
-                    event.preventDefault()
-                    void addComment()
-                  }}>
+                  <form
+                    className="bf-review-comment-form"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      void addComment()
+                    }}
+                  >
                     <label htmlFor="bf-review-comment">
                       {approvalBlocked
                         ? 'Comment or requested fix'
@@ -923,11 +1225,13 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
                       maxLength={2000}
                       value={commentText}
                       onChange={(event) => setCommentText(event.target.value)}
-                      placeholder={approvalBlocked
-                        ? 'Explain that meaningful alt text must be added and the image audit rerun…'
-                        : requiresReviewerOverride
-                          ? 'Explain why each listed finding is acceptable or why it does not apply…'
-                          : 'Post a comment, or explain the changes needed before requesting changes…'}
+                      placeholder={
+                        approvalBlocked
+                          ? 'Explain that meaningful alt text must be added and the image audit rerun…'
+                          : requiresReviewerOverride
+                            ? 'Explain why each listed finding is acceptable or why it does not apply…'
+                            : 'Post a comment, or explain the changes needed before requesting changes…'
+                      }
                       disabled={commentBusy || decisionBusy}
                     />
                     <div className="bf-review-comment-meter">
@@ -944,19 +1248,30 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
                           : 'Post Comment saves a discussion note. Any optional approval note is also kept in campaign activity.'}
                     </p>
                     <div className="bf-review-decision-buttons">
-                      <button className="bf-btn-secondary" type="submit" disabled={commentBusy || decisionBusy || !commentText.trim()}>
+                      <button
+                        className="bf-btn-secondary"
+                        type="submit"
+                        disabled={commentBusy || decisionBusy || !commentText.trim()}
+                      >
                         {commentBusy ? 'Posting…' : 'Post Comment'}
                       </button>
-                      <button type="button" className="bf-review-request" disabled={decisionBusy || commentText.trim().length < 10} onClick={() => openDecisionConfirmation('CHANGES_REQUESTED')}>
+                      <button
+                        type="button"
+                        className="bf-review-request"
+                        disabled={commentBusy || decisionBusy || commentText.trim().length < 10}
+                        onClick={() => openDecisionConfirmation('CHANGES_REQUESTED')}
+                      >
                         {decisionBusy ? 'Saving…' : 'Request Changes'}
                       </button>
                       <button
                         type="button"
                         className="bf-btn-primary"
                         disabled={
+                          commentBusy ||
                           decisionBusy ||
                           approvalBlocked ||
-                          (requiresReviewerOverride && commentText.trim().length < MIN_REVIEWER_OVERRIDE_LENGTH)
+                          (requiresReviewerOverride &&
+                            commentText.trim().length < MIN_REVIEWER_OVERRIDE_LENGTH)
                         }
                         onClick={() => openDecisionConfirmation('APPROVED')}
                       >
@@ -965,7 +1280,9 @@ export default function ReviewQueuePanel({ apiBaseUrl, token, initialSubmissionI
                     </div>
                   </form>
                 ) : (
-                  <p className="bf-review-note-hint">This review is complete. Its comments remain available here for reference.</p>
+                  <p className="bf-review-note-hint">
+                    This review is complete. Its comments remain available here for reference.
+                  </p>
                 )}
               </section>
             </>

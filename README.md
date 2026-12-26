@@ -4,10 +4,13 @@
 
 BrandFlight helps teams check campaign content against a brand's rules, approved facts and visual standards before it is published. Creators can audit and improve drafts, while Managers and Reviewers manage brand guidance and make the final review decision.
 
-> **Codex 48 — Round 3 Final Build**  
-> A working web application built by Team BrandFlight.
+## Redesigned edition
 
-## Live project
+This source package was rebuilt from the supplied Repomix export. It retains the React and Express applications and the existing database schema. It does not include Git history, credentials or the original PNG assets. The links below belong to the original project. This edition runs locally until you deploy it.
+
+Start with [Getting started](#getting-started). See [the client guide](client/README.md) for screen ownership, the draft lifecycle and the API boundary. [Verification notes](VERIFICATION.md) cover the checks and remaining risks.
+
+## Original project links
 
 | Resource | Link |
 |---|---|
@@ -90,9 +93,7 @@ The judge database is seeded with a sample brand workspace named **PahariKnits**
 - A navy, cream, copper and teal colour palette, with five role-based accessibility pairs.
 - Demo accounts for Creator, Manager and Reviewer.
 
-The official PahariKnits logo is included at `client/public/pahariknits-logo.png`. After deployment, a Manager should upload it once under **Brand Rulebook → Approved Brand Assets**, set the expected wordmark to `PahariKnits`, and save it as the primary logo reference. Keep the **Logo required on campaign images** option off unless the campaign creative being audited actually contains the logo.
-
-The bundled logo is a brand reference asset, not a product photograph. For the image-audit walkthrough, upload an authentic PahariKnits product or campaign image using the Creator account.
+The original PahariKnits logo was absent from the export. In **Brand rulebook → Logo**, a manager can upload the official reference and set the expected wordmark to PahariKnits. The paper plane in the application is the BrandFlight mark. Until a brand logo is configured, the artwork report labels logo verification as unconfigured.
 
 ## Technology and architecture
 
@@ -109,28 +110,21 @@ The bundled logo is a brand reference asset, not a product photograph. For the i
 
 ### Request flow
 
-```text
-Creator / Manager / Reviewer browser
-              |
-              | HTTPS, JSON and bearer JWT
-              v
-        React + Vite frontend
-              |
-              v
-       Express + TypeScript API
-          /       |        \
-         /        |         \
-        v         v          v
-   Rule checks  Gemini      Sharp
-        |       semantic   image/pixel
-        |       review     analysis
-        |         |          |
-        +---------+----------+
-                  |
-                  v
-         Prisma 7 + PostgreSQL
-                  |
-          Cloudinary assets
+```mermaid
+flowchart TD
+  UI["React workspace"] -->|Bearer token| API["Express API"]
+  API --> Text["Copy checks"]
+  API --> Image["Artwork checks"]
+  Text --> Rules["Terminology and numbers"]
+  Text -->|Masked context| Gemini
+  Image --> Sharp["Palette and contrast"]
+  Image -->|With permission| Gemini
+  Image --> Cloudinary
+  API -->|Prisma| DB["PostgreSQL"]
+  API --> Review["Validate receipts and decision"]
+  Review --> DB
+  Public["Public passport page"] --> Verify["Read-only verification"]
+  Verify --> DB
 ```
 
 Audit receipts bind an audit result to the input and relevant configuration hashes. This makes it possible to reject submissions whose draft or audit evidence has become stale. A stale draft must be audited again before it can proceed through the required workflow.
@@ -139,7 +133,7 @@ Audit receipts bind an audit result to the input and relevant configuration hash
 
 ### Requirements
 
-- Node.js and npm compatible with the current Vite toolchain.
+- Node.js 24 with npm. The application and tests were checked with Node 24.24.0.
 - A PostgreSQL database for local development.
 - A Gemini API key for semantic text review and image text-region assistance.
 - Cloudinary credentials for image uploads and approved brand assets.
@@ -152,7 +146,7 @@ From the repository root:
 
 ```bash
 cd server
-npm install
+npm ci
 cp .env.example .env
 ```
 
@@ -175,17 +169,19 @@ Set the following values in `server/.env`. Never commit this file.
 | `DEMO_REVIEWER_PASSWORD` | For seeding | Reviewer account password (at least 16 characters) |
 | `DEMO_LOGIN_ENABLED` | For demo buttons | Set to `true` to enable the role-based demo-login endpoint |
 
-Use unique random values for secrets and demo passwords. Do not paste credentials into issues, screenshots or the README.
+For each secret and password, generate a new value with `openssl rand -hex 32`. Replace every placeholder. Set `DEMO_LOGIN_ENABLED=true` only for an isolated demo. You can run local copy checks and save drafts without provider credentials. Submission needs a completed Gemini review and artwork uploads need Cloudinary. Do not paste credentials into issues, screenshots or the README.
 
 ### 2. Generate Prisma Client, migrate and seed
 
 Run from `server/`:
 
 ```bash
-npx prisma generate --config prisma7.config.ts
-npx prisma migrate deploy --config prisma7.config.ts
-npx prisma db seed --config prisma7.config.ts
+npm run generate
+npm run migrate
+npm run seed
 ```
+
+The seed targets a fresh development database. It updates the demo brand configuration and keeps existing users’ passwords. Skip seeding when upgrading an existing deployment with its own content.
 
 Apply migrations **before** running the seed. A new database has no application tables until `migrate deploy` succeeds. The seed script creates the three demo accounts and upserts the PahariKnits brand profile, rules and approved facts. It does not delete submissions or review history.
 
@@ -197,7 +193,7 @@ From `server/`:
 npm run dev
 ```
 
-The local API defaults to `http://localhost:3000`. Check it with:
+With demo access enabled the health endpoint returns `demo: true`. The local API defaults to `http://localhost:3000`. Check it with:
 
 ```bash
 curl http://localhost:3000/api/health
@@ -206,7 +202,7 @@ curl http://localhost:3000/api/health
 Expected response:
 
 ```json
-{"status":"ok","service":"BrandFlight API"}
+{"status":"ok","service":"BrandFlight API","demo":false}
 ```
 
 ### 4. Configure and start the frontend
@@ -215,7 +211,7 @@ Open a second terminal from the repository root:
 
 ```bash
 cd client
-npm install
+npm ci
 cp .env.example .env
 ```
 
@@ -265,6 +261,7 @@ Backend:
 
 ```bash
 cd server
+npm run generate
 npm run build
 npm test
 ```
@@ -303,13 +300,13 @@ Protected routes require `Authorization: Bearer <token>`. Authorization is enfor
 
 The current deployment targets are Vercel (frontend), Render (API) and Neon PostgreSQL (judge database). Environment variables must be set in the hosting dashboards; local `.env` files are not deployed automatically.
 
-Before opening the application to judges, verify the following in the hosting dashboards:
+Build the API from the server directory using `npm ci && npm run generate && npm run build`. Start it with `npm start`. Build the client from the client directory using `npm ci && npm run build` and serve the dist directory with an SPA fallback. Verify the hosting settings below.
 
 - [ ] Vercel `VITE_API_URL` points to the deployed API origin (without `/api`).
 - [ ] Vercel `VITE_DEMO_MODE=true` is set at build time if judge demo buttons are required; rebuild after changing it.
 - [ ] Render `CLIENT_URL` exactly matches the deployed Vercel origin.
 - [ ] Render `DATABASE_URL` points to the dedicated judge Neon project.
-- [ ] Run `prisma migrate deploy` and then `prisma db seed` against that same judge database.
+- [ ] Run `npm run migrate` against that same judge database. Use `npm run seed` only for a fresh demo.
 - [ ] `JWT_SECRET` is a unique random secret of at least 32 characters.
 - [ ] Gemini credentials are configured and a real text audit has been checked.
 - [ ] Cloudinary credentials are configured and a real image upload/audit has been checked.
@@ -334,7 +331,7 @@ A Git push deploys code when automatic deployment is enabled, but it does not ch
 
 ```text
 client/                 React + Vite application
-  public/               Static assets, including BrandFlight and PahariKnits marks
+  public/               BrandFlight mark and valley illustration
   src/                  Pages, workflow panels, accessibility and UI components
 server/                 Express + TypeScript API
   prisma/               Prisma schema, migrations and seed script

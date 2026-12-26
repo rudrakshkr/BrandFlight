@@ -1,3 +1,5 @@
+import { request } from './lib/api'
+import { BookOpen, CheckCheck, ArrowUpRight } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 interface SubmissionSummary {
@@ -41,7 +43,6 @@ interface OverrideGovernanceInsights {
 }
 
 interface ManagerDashboardProps {
-  apiBaseUrl: string
   token: string
   onOpenReviewQueue: () => void
   onOpenRulebook: () => void
@@ -68,7 +69,6 @@ const OVERRIDE_REASON_LABELS: Record<OverrideReasonCategory, string> = {
 }
 
 export default function ManagerDashboard({
-  apiBaseUrl,
   token,
   onOpenReviewQueue,
   onOpenRulebook,
@@ -87,41 +87,35 @@ export default function ManagerDashboard({
     setError(null)
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/submissions`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const data = (await response.json().catch(() => null)) as {
+      const data = await request<{
         submissions?: SubmissionSummary[]
         error?: string
-      } | null
+      }>(`/api/submissions`, {}, token)
 
-      if (!response.ok || !data?.submissions) {
-        throw new Error(data?.error ?? `Unable to load submissions (HTTP ${response.status}).`)
+      if (!data?.submissions) {
+        throw new Error(data?.error ?? `Unable to load submissions.`)
       }
 
       setSubmissions(data.submissions)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load the Manager Console.')
+      setError(err instanceof Error ? err.message : 'Unable to load the Workspace overview.')
     } finally {
       setLoading(false)
     }
-  }, [apiBaseUrl, token])
+  }, [token])
 
   const loadGovernanceInsights = useCallback(async () => {
     setInsightsLoading(true)
     setInsightsError(null)
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/submissions/governance/override-insights`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const data = (await response.json().catch(() => null)) as {
+      const data = await request<{
         insights?: OverrideGovernanceInsights
         error?: string
-      } | null
+      }>(`/api/submissions/governance/override-insights`, {}, token)
 
-      if (!response.ok || !data?.insights) {
-        throw new Error(data?.error ?? `Unable to load governance insights (HTTP ${response.status}).`)
+      if (!data?.insights) {
+        throw new Error(data?.error ?? `Unable to load governance insights.`)
       }
 
       setGovernanceInsights(data.insights)
@@ -130,7 +124,7 @@ export default function ManagerDashboard({
     } finally {
       setInsightsLoading(false)
     }
-  }, [apiBaseUrl, token])
+  }, [token])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -140,32 +134,28 @@ export default function ManagerDashboard({
     return () => window.clearTimeout(timer)
   }, [loadGovernanceInsights, loadSubmissions])
 
-  const counts = useMemo(() => ({
-    total: submissions.length,
-    draft: submissions.filter((item) => item.status === 'DRAFT').length,
-    inReview: submissions.filter((item) => item.status === 'IN_REVIEW').length,
-    changesRequested: submissions.filter((item) => item.status === 'CHANGES_REQUESTED').length,
-    approved: submissions.filter((item) => item.status === 'APPROVED').length,
-  }), [submissions])
+  const counts = useMemo(
+    () => ({
+      total: submissions.length,
+      draft: submissions.filter((item) => item.status === 'DRAFT').length,
+      inReview: submissions.filter((item) => item.status === 'IN_REVIEW').length,
+      changesRequested: submissions.filter((item) => item.status === 'CHANGES_REQUESTED').length,
+      approved: submissions.filter((item) => item.status === 'APPROVED').length,
+    }),
+    [submissions],
+  )
 
   const filtered = useMemo(() => {
-    const rows = filter === 'ALL'
-      ? submissions
-      : submissions.filter((item) => item.status === filter)
-    return [...rows].sort(
-      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-    )
+    const rows = filter === 'ALL' ? submissions : submissions.filter((item) => item.status === filter)
+    return [...rows].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
   }, [filter, submissions])
 
   return (
     <section className="bf-manager-page">
       <header className="bf-manager-hero">
         <div>
-          <span className="bf-manager-eyebrow">OPERATIONS · GOVERNANCE</span>
-          <h1 className="bf-page-title">Manager Console</h1>
-          <p className="bf-page-subtitle">
-            Monitor campaign submissions, track review progress, and manage the brand rulebook.
-          </p>
+          <h1 className="bf-page-title">Workspace overview</h1>
+          <p className="bf-page-subtitle">Track reviews and see where your team needs clearer guidance.</p>
         </div>
         <button
           type="button"
@@ -182,24 +172,36 @@ export default function ManagerDashboard({
 
       <div className="bf-manager-actions">
         <button type="button" className="bf-manager-action" onClick={onOpenReviewQueue}>
-          <span className="bf-manager-action-icon" aria-hidden="true">↗</span>
+          <span className="bf-manager-action-icon" aria-hidden="true">
+            <CheckCheck />
+          </span>
           <span>
             <strong>Review Queue</strong>
             <small>Open submitted campaigns and record reviewer decisions.</small>
           </span>
-          <span className="bf-manager-action-arrow" aria-hidden="true">→</span>
+          <span className="bf-manager-action-arrow" aria-hidden="true">
+            <ArrowUpRight />
+          </span>
         </button>
         <button type="button" className="bf-manager-action" onClick={onOpenRulebook}>
-          <span className="bf-manager-action-icon" aria-hidden="true">≡</span>
+          <span className="bf-manager-action-icon" aria-hidden="true">
+            <BookOpen />
+          </span>
           <span>
             <strong>Brand Rulebook &amp; Facts</strong>
             <small>Maintain terminology rules, approved claims, and brand colors.</small>
           </span>
-          <span className="bf-manager-action-arrow" aria-hidden="true">→</span>
+          <span className="bf-manager-action-arrow" aria-hidden="true">
+            <ArrowUpRight />
+          </span>
         </button>
       </div>
 
-      {error && <div className="bf-save-feedback error" role="alert">{error}</div>}
+      {error && (
+        <div className="bf-save-feedback error" role="alert">
+          {error}
+        </div>
+      )}
 
       <section className="bf-manager-metrics" aria-label="Submission status overview">
         <article className="bf-manager-metric bf-manager-metric-total">
@@ -227,21 +229,30 @@ export default function ManagerDashboard({
       <section className="bf-governance-insights" aria-labelledby="bf-governance-insights-title">
         <header className="bf-governance-insights-header">
           <div>
-            <span className="bf-governance-eyebrow">GOVERNANCE SIGNALS</span>
+            <span className="bf-governance-eyebrow">REVIEW INSIGHTS</span>
             <h2 id="bf-governance-insights-title">Override request patterns</h2>
-            <p>Use creator-selected reasons and referenced rules to identify guidance that may need review.</p>
+            <p>
+              Use creator-selected reasons and referenced rules to identify guidance that may need review.
+            </p>
           </div>
           <span className="bf-governance-period">All-time view</span>
         </header>
 
         {insightsLoading ? (
-          <div className="bf-governance-empty" aria-live="polite">Loading override patterns…</div>
+          <div className="bf-governance-empty" aria-live="polite">
+            Loading override patterns…
+          </div>
         ) : insightsError ? (
-          <div className="bf-governance-empty bf-governance-error" role="alert">{insightsError}</div>
+          <div className="bf-governance-empty bf-governance-error" role="alert">
+            {insightsError}
+          </div>
         ) : governanceInsights && governanceInsights.totalRequests === 0 ? (
           <div className="bf-governance-empty">
             <strong>No override requests recorded yet</strong>
-            <p>When creators submit override requests, their reason categories and rule references will appear here.</p>
+            <p>
+              When creators submit override requests, their reason categories and rule references will appear
+              here.
+            </p>
           </div>
         ) : governanceInsights ? (
           <>
@@ -300,15 +311,31 @@ export default function ManagerDashboard({
                       <article key={item.ruleCode} className="bf-governance-rule">
                         <div className="bf-governance-rule-topline">
                           <code>{item.ruleCode}</code>
-                          <strong>{item.total} {item.total === 1 ? 'request' : 'requests'}</strong>
+                          <strong>
+                            {item.total} {item.total === 1 ? 'request' : 'requests'}
+                          </strong>
                         </div>
                         <div className="bf-governance-rule-track" aria-hidden="true">
-                          <span style={{ width: `${Math.max(4, (item.total / governanceInsights.topRules[0]!.total) * 100)}%` }} />
+                          <span
+                            style={{
+                              width: `${Math.max(4, (item.total / governanceInsights.topRules[0]!.total) * 100)}%`,
+                            }}
+                          />
                         </div>
                         <div className="bf-governance-rule-footer">
-                          <span>{item.pending} pending · {item.accepted} accepted · {item.rejected} rejected</span>
-                          <span className={item.total >= governanceInsights.recurringRuleThreshold ? 'is-recurring' : 'is-early'}>
-                            {item.total >= governanceInsights.recurringRuleThreshold ? 'Recurring signal' : 'Early signal'}
+                          <span>
+                            {item.pending} pending · {item.accepted} accepted · {item.rejected} rejected
+                          </span>
+                          <span
+                            className={
+                              item.total >= governanceInsights.recurringRuleThreshold
+                                ? 'is-recurring'
+                                : 'is-early'
+                            }
+                          >
+                            {item.total >= governanceInsights.recurringRuleThreshold
+                              ? 'Recurring signal'
+                              : 'Early signal'}
                           </span>
                         </div>
                       </article>
@@ -319,7 +346,11 @@ export default function ManagerDashboard({
             </div>
 
             <p className="bf-governance-footnote">
-              Rule references appearing {governanceInsights.recurringRuleThreshold} or more times are marked as recurring signals. Legacy / uncategorized includes older requests recorded before structured reason categories were introduced. These patterns indicate where to inspect guidance; they do not prove a rule is incorrect. An accepted acknowledgement does not resolve findings or bypass the Release Gate.
+              Rule references appearing {governanceInsights.recurringRuleThreshold} or more times are marked
+              as recurring signals. Legacy / uncategorized includes older requests recorded before structured
+              reason categories were introduced. These patterns indicate where to inspect guidance; they do
+              not prove a rule is incorrect. An accepted acknowledgement does not resolve findings or bypass
+              the Release Gate.
             </p>
           </>
         ) : null}
@@ -377,7 +408,12 @@ export default function ManagerDashboard({
                       role="button"
                       aria-label={`Open campaign ${item.title}`}
                       onClick={() => onOpenSubmission(item.id)}
-                      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpenSubmission(item.id) } }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          onOpenSubmission(item.id)
+                        }
+                      }}
                     >
                       <td>
                         <strong>{item.title}</strong>
@@ -385,14 +421,15 @@ export default function ManagerDashboard({
                       </td>
                       <td>{item.creator?.name ?? '—'}</td>
                       <td>
-                        <span className={`bf-manager-status ${meta.className}`}>
-                          {meta.label}
-                        </span>
+                        <span className={`bf-manager-status ${meta.className}`}>{meta.label}</span>
                       </td>
                       <td>{item.reviewer?.name ?? '—'}</td>
                       <td>{dateLabel(item.updatedAt)}</td>
                       <td>
-                        <span>{item._count?.revisions ?? 0} revisions</span>
+                        <span>
+                          {item._count?.revisions ?? 0}{' '}
+                          {item._count?.revisions === 1 ? 'revision' : 'revisions'}
+                        </span>
                         <small>{item._count?.comments ?? 0} comments</small>
                       </td>
                     </tr>
