@@ -1,3 +1,5 @@
+import { useCampaignPanels } from './ui/useCampaignPanels'
+import { imageIssues } from './lib/imageAuditCopy'
 import { request } from './lib/api'
 import ReleasePassportCard, { type Passport } from './ReleasePassportCard'
 import type { ImageAuditData } from './types/imageAudit'
@@ -51,6 +53,7 @@ function displayDate(value: string) {
 export default function ApprovedCampaignsPanel({ token }: Props) {
   const [campaigns, setCampaigns] = useState<ApprovedSummary[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const { list, detail, showDetail, showList } = useCampaignPanels()
   const [selected, setSelected] = useState<ApprovedDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -103,6 +106,7 @@ export default function ApprovedCampaignsPanel({ token }: Props) {
         throw new Error('This campaign is no longer approved. Refresh the list and try again.')
       }
       setSelected(data.submission)
+      showDetail()
       setCommentText('')
     } catch (err) {
       setSelected(null)
@@ -192,7 +196,7 @@ export default function ApprovedCampaignsPanel({ token }: Props) {
       )}
 
       <div className="bf-approved-layout">
-        <aside className="bf-approved-list" aria-label="Approved campaigns">
+        <aside ref={list} tabIndex={-1} className="bf-approved-list" aria-label="Approved campaigns">
           <div className="bf-approved-list-head">
             <h2>Campaigns</h2>
             <span>{filteredCampaigns.length}</span>
@@ -258,7 +262,8 @@ export default function ApprovedCampaignsPanel({ token }: Props) {
                     {item.brandProfile?.name ?? 'Brand'} · {item.creator?.name ?? 'Creator'}
                   </span>
                   <span className="bf-approved-item-counts">
-                    {item._count.comments} comments · {item._count.revisions} revisions
+                    {item._count.comments} {item._count.comments === 1 ? 'comment' : 'comments'} ·{' '}
+                    {item._count.revisions} {item._count.revisions === 1 ? 'revision' : 'revisions'}
                   </span>
                 </button>
               </article>
@@ -266,7 +271,7 @@ export default function ApprovedCampaignsPanel({ token }: Props) {
           )}
         </aside>
 
-        <div className="bf-approved-detail" aria-busy={opening}>
+        <div ref={detail} tabIndex={-1} className="bf-approved-detail" aria-busy={opening}>
           {opening ? (
             <div className="bf-approved-detail-empty">
               <span className="bf-loading-spinner" aria-hidden="true" />
@@ -280,6 +285,9 @@ export default function ApprovedCampaignsPanel({ token }: Props) {
             </div>
           ) : (
             <>
+              <button type="button" className="back-to-campaigns" onClick={showList}>
+                ← Back to campaigns
+              </button>
               <header className="bf-approved-detail-header">
                 <div>
                   <span className="bf-approved-status">
@@ -324,7 +332,7 @@ export default function ApprovedCampaignsPanel({ token }: Props) {
                 {selected.imageAuditData && (
                   <div className="bf-approved-audit-summary">
                     <strong>Saved image audit</strong>
-                    <span>{selected.imageAuditData.totalFindings ?? 0} finding(s) at approval</span>
+                    <span>Image issues at approval · {imageIssues(selected.imageAuditData).length}</span>
                     {selected.imageAuditData.logoVerification?.outcome && (
                       <span>Logo: {selected.imageAuditData.logoVerification.outcome.replace(/_/g, ' ')}</span>
                     )}
@@ -337,7 +345,7 @@ export default function ApprovedCampaignsPanel({ token }: Props) {
                 <div className="bf-approved-discussion-head">
                   <div>
                     <h3 id="bf-approved-discussion-title">Campaign discussion</h3>
-                    <p>Comments are shared with Creator, Reviewer, and Manager.</p>
+                    <p>Everyone on the team can see these comments.</p>
                   </div>
                   <span>{selected.comments.length}</span>
                 </div>

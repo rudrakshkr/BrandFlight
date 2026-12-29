@@ -286,7 +286,7 @@
 .results {
   display: grid;
   gap: 14px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .notice {
   padding: 12px;
@@ -362,6 +362,56 @@
   padding: 14px;
   border-radius: 10px;
   background: var(--paper);
+}
+.composer {
+  container-type: inline-size;
+}
+@container (max-width: 490px) {
+  .composer .meta-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .compose-body,
+  .art-edit,
+  .writing {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .copy-tools {
+    gap: 8px;
+  }
+}
+.finding,
+.results,
+.plan {
+  grid-template-columns: minmax(0, 1fr);
+}
+.finding h3 {
+  line-height: 1.4;
+}
+.finding button {
+  font-size: 13px;
+}
+@media (max-width: 1000px) {
+  .finding button,
+  .composer .refine,
+  .examples {
+    min-height: 44px;
+  }
+  .privacy,
+  .plan small,
+  .consent,
+  .finding small {
+    font-size: 13px;
+  }
+  .report header {
+    flex-wrap: wrap;
+    padding-block: 10px;
+  }
+  .art-edit .drop {
+    min-height: 155px;
+    padding-block: 18px;
+  }
 }
 @media (min-width: 821px) and (max-width: 1170px) {
   .workbench {
@@ -442,11 +492,8 @@
 @media (max-width: 365px) {
   .composer footer button,
   .composer footer .primary {
-    font-size: 12px;
+    font-size: 13px;
     padding-inline: 5px;
-  }
-  .privacy {
-    font-size: 11px;
   }
   .copy-tools {
     align-items: start;

@@ -61,6 +61,27 @@ export interface ImageTextContrastReport {
   regions: ImageTextContrastRegion[];
 }
 
+const normalized = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ");
+
+// Compare after sampling so a borderline or failed check cannot disappear behind a pass.
+function sameArea(a: ImageTextContrastRegion, b: ImageTextContrastRegion) {
+  if (
+    normalized(a.text) !== normalized(b.text) ||
+    a.evaluation !== b.evaluation ||
+    a.targetRatio !== b.targetRatio ||
+    a.backgroundType !== b.backgroundType
+  )
+    return false;
+  const x = a.bounds;
+  const y = b.bounds;
+  if (!x || !y) return !x && !y && normalized(a.location) === normalized(b.location) && a.role === b.role;
+  const area = (box: NormalizedImageTextBounds) => (box.right - box.left) * (box.bottom - box.top);
+  const overlap =
+    Math.max(0, Math.min(x.right, y.right) - Math.max(x.left, y.left)) *
+    Math.max(0, Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top));
+  return overlap / (area(x) + area(y) - overlap) >= 0.85;
+}
+
 // A small guard band prevents borderline samples from being promoted to a pass
 // when image encoding, resampling, or the AI-located crop introduces uncertainty.
 const PIXEL_PASS_SAFETY_MARGIN = 0.15;
@@ -74,19 +95,21 @@ export function buildImageTextContrastReport(
     return {
       status: "NO_TEXT_DETECTED",
       standardsConfigured: Boolean(accessibilityPairs?.length),
-      summary: "No clearly visible text was located by the vision model. This does not verify that the image is free of text or inaccessible content.",
+      summary:
+        "No clearly visible text was located by the vision model. This does not verify that the image is free of text or inaccessible content.",
       regions: [],
     };
   }
 
-  const regions = vision.regions.slice(0, 20).map((region, index): ImageTextContrastRegion => {
+  const sampled = vision.regions.slice(0, 20).map((region, index): ImageTextContrastRegion => {
     // Saved pairs are approved brand references, not exact image-colour rules.
     // For text, WCAG's threshold depends on rendered text size, not its semantic
     // label: normal/unknown text is 4.5:1; large text is 3:1. UI_ELEMENT's 3:1
     // target applies to non-text controls/graphics, not OCR-detected text labels.
-    const referencePair = region.role === "UNKNOWN"
-      ? null
-      : accessibilityPairs?.find((pair) => pair.role === region.role) ?? null;
+    const referencePair =
+      region.role === "UNKNOWN"
+        ? null
+        : (accessibilityPairs?.find((pair) => pair.role === region.role) ?? null);
     const targetRatio = region.textSize === "LARGE" ? 3 : 4.5;
     const measurement = pixelMeasurements[index] ?? {
       status: "MANUAL_REVIEW" as const,
@@ -95,9 +118,10 @@ export function buildImageTextContrastReport(
       backgroundType: "UNKNOWN" as const,
       note: "No pixel measurement was returned for this detected text region.",
     };
-    const contrast = measurement.status === "MEASURED"
-      ? contrastRatio(measurement.foregroundHex, measurement.backgroundHex)
-      : null;
+    const contrast =
+      measurement.status === "MEASURED"
+        ? contrastRatio(measurement.foregroundHex, measurement.backgroundHex)
+        : null;
     const evaluation: ImageTextContrastRegion["evaluation"] =
       measurement.status !== "MEASURED" || contrast === null
         ? "MANUAL_REVIEW"
@@ -106,13 +130,14 @@ export function buildImageTextContrastReport(
           : contrast >= targetRatio + PIXEL_PASS_SAFETY_MARGIN
             ? "PIXEL_PASS"
             : "MANUAL_REVIEW";
-    const recommendedForeground = evaluation === "PIXEL_FAIL"
-      ? recommendAccessibleForeground(
-          measurement.foregroundHex,
-          measurement.backgroundHex,
-          targetRatio + PIXEL_PASS_SAFETY_MARGIN,
-        )
-      : null;
+    const recommendedForeground =
+      evaluation === "PIXEL_FAIL"
+        ? recommendAccessibleForeground(
+            measurement.foregroundHex,
+            measurement.backgroundHex,
+            targetRatio + PIXEL_PASS_SAFETY_MARGIN,
+          )
+        : null;
 
     return {
       ...region,
@@ -127,27 +152,31 @@ export function buildImageTextContrastReport(
         ? { foregroundHex: referencePair.foreground, backgroundHex: referencePair.background }
         : null,
       measurement: measurement.status === "MEASURED" ? "PIXEL_SAMPLE" : "MANUAL_REVIEW",
-      measurementNote: evaluation === "MANUAL_REVIEW" && measurement.status === "MEASURED" && contrast !== null
-        ? `${measurement.note} The measured ratio is within ${PIXEL_PASS_SAFETY_MARGIN.toFixed(2)} of the target, so the system requires manual confirmation rather than granting a pass.`
-        : measurement.note,
+      measurementNote:
+        evaluation === "MANUAL_REVIEW" && measurement.status === "MEASURED" && contrast !== null
+          ? `${measurement.note} The measured ratio is within ${PIXEL_PASS_SAFETY_MARGIN.toFixed(2)} of the target, so the system requires manual confirmation rather than granting a pass.`
+          : measurement.note,
     };
   });
 
+  const regions: ImageTextContrastRegion[] = [];
+  for (const region of sampled) {
+    const existing = regions.findIndex((other) => sameArea(other, region));
+    if (existing === -1) regions.push(region);
+    else if ((region.contrastRatio ?? Infinity) < (regions[existing].contrastRatio ?? Infinity)) {
+      regions[existing] = region;
+    }
+  }
   const failed = regions.filter((region) => region.evaluation === "PIXEL_FAIL").length;
   const manual = regions.filter((region) => region.evaluation === "MANUAL_REVIEW").length;
   const passed = regions.filter((region) => region.evaluation === "PIXEL_PASS").length;
   const status = manual > 0 || failed > 0 || regions.length === 0 ? "NEEDS_REVIEW" : "ANALYZED";
-  const summary = [
-    `${regions.length} visible text region(s) located.`,
-    `${passed} pixel-sampled pair(s) meet the screening target.`,
-    `${failed} pixel-sampled pair(s) are below the target.`,
-    `${manual} region(s) require manual review because reliable local pixel samples were unavailable.`,
-  ].join(" ");
+  const summary = `${passed} passed · ${failed} below target · ${manual} to check manually`;
 
   return {
     status,
     standardsConfigured: Boolean(accessibilityPairs?.length),
-    summary: vision.summary.trim() ? `${vision.summary.trim()} ${summary}` : summary,
+    summary: regions.length ? summary : "Check the visible text by hand.",
     regions,
   };
 }

@@ -90,7 +90,7 @@
 }
 .bf-manager-metric strong,
 .bf-governance-metrics strong {
-  font: 790 36px var(--head);
+  font: 790 32px var(--head);
   letter-spacing: -0.04em;
   animation: rise 0.35s ease-out;
 }
@@ -100,8 +100,7 @@
     url('/valley.webp') center 73% / cover;
   color: white;
 }
-.bf-manager-metric-total strong,
-.bf-manager-metric-total .bf-manager-metric-note {
+.bf-manager-metric-total strong {
   color: white;
 }
 .bf-manager-metric-label:before {
@@ -122,7 +121,6 @@
 .bf-manager-metric:last-child .bf-manager-metric-label:before {
   background: #169765;
 }
-.bf-manager-metric-note,
 .bf-manager-table-header p,
 .bf-governance-insights-header p,
 .bf-governance-period,
@@ -196,36 +194,246 @@
   border-radius: inherit;
   background: var(--teal);
 }
-.bf-manager-table-scroll {
-  overflow-x: auto;
-  margin: 17px 0;
+
+.bf-manager-page {
+  container-type: inline-size;
+}
+.bf-manager-table-card {
+  margin-bottom: var(--gap);
+}
+.bf-manager-filter {
+  max-width: 100%;
+}
+.bf-manager-register {
+  margin-top: 16px;
+  container: register / inline-size;
 }
 .bf-manager-table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  font-size: 13px;
+  font-size: 14px;
 }
 .bf-manager-table :is(th, td) {
-  padding: 14px 12px;
+  padding: 15px 10px;
   border-bottom: 1px solid var(--line);
+  line-height: 1.45;
 }
 .bf-manager-table th {
-  font-size: 12px;
+  font-size: 13px;
   background: var(--paper);
   font-weight: 620;
 }
-.bf-manager-table td:first-child {
-  width: 28%;
+.bf-manager-table tbody tr {
+  position: relative;
+  transition: background-color 0.18s;
 }
-.bf-manager-row-clickable {
-  cursor: pointer;
+.bf-manager-table :where(.register-name) {
+  width: 29%;
 }
-.bf-manager-row-clickable:hover {
+.bf-manager-table :where(.register-status) {
+  width: 162px;
+}
+.bf-manager-table :where(.register-activity) {
+  width: 124px;
+}
+.bf-manager-table :where(.register-date) {
+  width: 126px;
+}
+.register-activity span {
+  display: block;
+}
+.bf-manager-table .bf-manager-status {
+  font-size: 12px;
+}
+.bf-manager-status.changes {
+  color: var(--gold);
+  background: #fff0d6;
+}
+.bf-manager-status.review {
+  color: #265091;
+  background: #eaf2ff;
+}
+.bf-manager-status.draft {
+  color: #4f635f;
+}
+.bf-manager-table .bf-manager-row-clickable {
+  width: 100%;
+  justify-content: space-between;
+  color: var(--teal);
+  font-size: 15px;
+  font-weight: 660;
+  padding: 0;
+  text-align: left;
+  border: none;
+  min-height: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+}
+/* The campaign name is a native button. Its hit area covers the row. */
+.bf-manager-table .bf-manager-row-clickable:active {
+  transform: none;
+}
+.bf-manager-row-clickable::after {
+  position: absolute;
+  content: '';
+  inset: 0;
+  z-index: 1;
+}
+.bf-manager-table tbody tr:focus-within {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+}
+.bf-manager-table .bf-manager-row-clickable:focus-visible {
+  outline: 0;
+}
+.bf-manager-table tbody tr:hover {
   background: #f3f9f6;
 }
-.bf-manager-row-clickable:focus-visible {
-  outline-offset: -3px;
+.bf-manager-table small {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.register-label,
+.bf-manager-row-clickable svg {
+  display: none;
+}
+@container register (max-width: 890px) {
+  .bf-manager-table {
+    display: block;
+  }
+  .bf-manager-table thead {
+    display: none;
+  }
+  .bf-manager-table tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(306px, 100%), 1fr));
+    gap: 14px;
+  }
+  .bf-manager-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr auto auto auto;
+    align-content: start;
+    gap: 12px 14px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: white;
+    box-shadow: var(--shadow);
+  }
+  .bf-manager-table tbody tr td {
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+  .register-status,
+  .register-name,
+  .register-date,
+  .register-activity {
+    grid-column: 1 / -1;
+  }
+  .register-status {
+    grid-row: 1;
+  }
+  .bf-manager-row-clickable svg {
+    display: block;
+    position: absolute;
+    top: 21px;
+    right: 16px;
+  }
+  .bf-manager-table .bf-manager-row-clickable {
+    font-size: 16px;
+  }
+  .register-label {
+    display: block;
+    color: var(--faint);
+    font-size: 13px;
+    margin-bottom: 3px;
+  }
+  .register-date,
+  .register-activity {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .register-date {
+    justify-content: space-between;
+  }
+  .register-date .register-label {
+    margin: 0;
+  }
+  .bf-manager-table tbody tr td.register-activity {
+    border-top: 1px solid var(--line);
+    padding-top: 11px;
+    color: #536964;
+    font-size: 13px;
+  }
+  .register-activity span + span::before {
+    content: '·';
+    margin-right: 12px;
+  }
+}
+@container register (max-width: 295px) {
+  .bf-manager-table tbody tr {
+    padding: 13px;
+    column-gap: 9px;
+  }
+  .bf-manager-table .register-activity {
+    column-gap: 6px;
+  }
+  .register-activity span + span::before {
+    margin-right: 6px;
+  }
+}
+@container (max-width: 930px) {
+  .bf-manager-table-card {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+    margin-block: 26px;
+  }
+  .bf-manager-register-footnote {
+    display: none;
+  }
+}
+@container (max-width: 580px) {
+  .bf-manager-filter,
+  .bf-manager-filter select {
+    width: 100%;
+  }
+  .bf-manager-actions {
+    gap: 10px;
+  }
+  .bf-manager-hero {
+    gap: 10px;
+  }
+  .bf-manager-hero > div {
+    flex: 1 1 180px;
+  }
+  .bf-manager-hero h1 {
+    font-size: clamp(20px, 6cqi, 23px);
+  }
+  .bf-manager-hero p,
+  .bf-manager-action small {
+    display: none;
+  }
+  .bf-manager-action strong {
+    margin: 0;
+  }
+  .bf-manager-action-icon {
+    width: 36px;
+    height: 36px;
+  }
+  .bf-manager-action {
+    padding-block: 10px;
+  }
+  .bf-manager-table-header {
+    gap: 10px;
+  }
 }
 .bf-manager-register-footnote,
 .bf-governance-footnote {
@@ -552,40 +760,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 760px) {
-  .bf-manager-table,
-  .bf-manager-table tbody {
-    display: block;
-  }
-  .bf-manager-table thead {
-    display: none;
-  }
-  .bf-manager-table td,
-  .bf-manager-table td:first-child {
-    width: auto;
-    padding: 0;
-    border: 0;
-  }
-  .bf-manager-table td:first-child {
-    grid-column: 1/-1;
-  }
-  .bf-manager-table tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    border-top: 1px solid var(--line);
-    padding: 16px 4px;
-  }
-  .bf-manager-table td:nth-child(2):before {
-    content: 'Creator · ';
-  }
-  .bf-manager-table td:nth-child(4):before {
-    content: 'Reviewer · ';
-  }
-  .bf-manager-table td:nth-child(5):before {
-    content: 'Updated · ';
-  }
-}
 @media (max-width: 650px) {
   .bf-manager-actions,
   .bf-governance-breakdowns,
@@ -593,11 +767,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .rule-index {
-    gap: 3px;
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
   }
   .rule-index button {
-    padding: 8px 9px;
-    flex: 1 0 auto;
+    padding: 8px 2px;
+    font-size: 13px;
     white-space: nowrap;
     min-height: 42px;
   }
@@ -617,9 +794,6 @@
   }
   .bf-manager-metric strong {
     font-size: 29px;
-  }
-  .bf-manager-metric-note {
-    font-size: 11px;
   }
   .bf-passport-header-label {
     font-size: 10px;

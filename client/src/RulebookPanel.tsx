@@ -460,7 +460,7 @@ export default function RulebookPanel({ token, brandProfileId, onBrandLoaded }: 
       })
 
       await refreshAfterMutation(
-        `Imported ${result.importedRules} rule(s) and ${result.importedFacts} fact(s). Existing codes were updated; other records were kept.`,
+        `Imported rules · ${result.importedRules}. Imported facts · ${result.importedFacts}.`,
       )
 
       setImportText('')
@@ -517,7 +517,7 @@ export default function RulebookPanel({ token, brandProfileId, onBrandLoaded }: 
                 <div className="bf-rulebook-section-heading">
                   <div>
                     <h2 className="bf-section-title">Brand Profile</h2>
-                    <p className="bf-section-meta">Update the brand identity and approved hex palette.</p>
+                    <p className="bf-section-meta">Edit the brand name and colors.</p>
                   </div>
                 </div>
 
@@ -540,7 +540,8 @@ export default function RulebookPanel({ token, brandProfileId, onBrandLoaded }: 
                       <label className="bf-label" htmlFor="bf-brand-description">
                         Description
                       </label>
-                      <input
+                      <textarea
+                        rows={3}
                         id="bf-brand-description"
                         className="bf-input"
                         value={description}
@@ -550,16 +551,19 @@ export default function RulebookPanel({ token, brandProfileId, onBrandLoaded }: 
 
                     <div className="bf-field bf-rulebook-full-width">
                       <label className="bf-label" htmlFor="bf-brand-colors">
-                        Brand colors (comma-separated hex values)
+                        Brand colors
                       </label>
-                      <input
+                      <textarea
+                        rows={2}
                         id="bf-brand-colors"
                         className="bf-input"
                         value={colorsText}
                         onChange={(event) => setColorsText(event.target.value)}
                         placeholder="#17262A, #0F766E, #FFFFFF"
                       />
-                      <p className="bf-section-meta">Use six-digit hexadecimal colors, e.g. #0F766E.</p>
+                      <p className="bf-section-meta">
+                        Separate hex codes with commas, like #0F766E, #FFFFFF.
+                      </p>
                     </div>
                   </div>
 
@@ -590,11 +594,8 @@ export default function RulebookPanel({ token, brandProfileId, onBrandLoaded }: 
               <section hidden={section !== 'Logo'} className="bf-rulebook-section bf-brand-assets-section">
                 <div className="bf-rulebook-section-heading">
                   <div>
-                    <h2 className="bf-section-title">Approved Brand Assets</h2>
-                    <p className="bf-section-meta">
-                      Upload the official logo so campaign images can be checked against the real reference,
-                      not just the brand palette.
-                    </p>
+                    <h2 className="bf-section-title">Approved logo</h2>
+                    <p className="bf-section-meta">Upload the logo to use for image checks.</p>
                   </div>
                   {primaryLogo && <span className="bf-brand-asset-status">Official reference saved</span>}
                 </div>
@@ -703,11 +704,8 @@ export default function RulebookPanel({ token, brandProfileId, onBrandLoaded }: 
               <section hidden={section !== 'Rules'} className="bf-rulebook-section">
                 <div className="bf-rulebook-section-heading">
                   <div>
-                    <h2 className="bf-section-title">Governance Rules</h2>
-                    <p className="bf-section-meta">
-                      {brand.rules.length} active rule(s). Optional regex patterns drive deterministic
-                      matching.
-                    </p>
+                    <h2 className="bf-section-title">Brand rules</h2>
+                    <p className="bf-section-meta">Active rules · {brand.rules.length}</p>
                   </div>
                 </div>
 
@@ -855,9 +853,7 @@ export default function RulebookPanel({ token, brandProfileId, onBrandLoaded }: 
                 <div className="bf-rulebook-section-heading">
                   <div>
                     <h2 className="bf-section-title">Approved Product Facts</h2>
-                    <p className="bf-section-meta">
-                      {brand.facts.length} active fact(s) used to ground claim verification.
-                    </p>
+                    <p className="bf-section-meta">Active facts · {brand.facts.length}</p>
                   </div>
                 </div>
 
@@ -989,8 +985,7 @@ export default function RulebookPanel({ token, brandProfileId, onBrandLoaded }: 
                   <div>
                     <h2 className="bf-section-title">Import Rulebook JSON</h2>
                     <p className="bf-section-meta">
-                      Import a JSON file or paste JSON below. Records are merged by code; omitted rules and
-                      facts are preserved.
+                      Upload or paste JSON. Matching codes are updated. Other rules and facts stay the same.
                     </p>
                   </div>
                 </div>

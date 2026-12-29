@@ -321,7 +321,7 @@ export default function SavedSubmissionsPanel({ token, onOpenDraft, onNewDraft }
         <div>
           <h1 className="bf-page-title">My campaigns</h1>
           <p className="bf-page-subtitle">
-            Find drafts, organize them by type, and track what is waiting for review.
+            Find drafts and track reviews.
           </p>
         </div>
         <div className="bf-saved-header-actions">
@@ -478,12 +478,12 @@ export default function SavedSubmissionsPanel({ token, onOpenDraft, onNewDraft }
                           </span>
                         ))
                       ) : (
-                        <span className="bf-saved-no-tags">No type tags</span>
+                        <span className="bf-saved-no-tags">No type selected</span>
                       )}
                     </div>
                     <p className="bf-saved-meta">Updated {new Date(item.updatedAt).toLocaleString()}</p>
                     <div className="bf-saved-counts">
-                      <span>{item._count.findings} findings</span>
+                      <span>{item._count.findings} copy {item._count.findings === 1 ? 'issue' : 'issues'}</span>
                       <button
                         type="button"
                         className="bf-saved-discussion-link"
@@ -492,7 +492,7 @@ export default function SavedSubmissionsPanel({ token, onOpenDraft, onNewDraft }
                       >
                         {discussionLoadingId === item.id
                           ? 'Loading discussion…'
-                          : `View discussion (${item._count.comments})`}
+                          : `Comments (${item._count.comments})`}
                       </button>
                       <span>
                         {item._count.revisions} {item._count.revisions === 1 ? 'revision' : 'revisions'}
@@ -529,7 +529,7 @@ export default function SavedSubmissionsPanel({ token, onOpenDraft, onNewDraft }
                           />
                         </label>
                         <fieldset>
-                          <legend>Campaign type tags</legend>
+                          <legend>Campaign types</legend>
                           <div className="bf-saved-tag-options">
                             {DRAFT_TAG_OPTIONS.map((tag) => (
                               <label key={tag.value}>
@@ -626,8 +626,7 @@ export default function SavedSubmissionsPanel({ token, onOpenDraft, onNewDraft }
             <span className="bf-submit-review-eyebrow">REVIEW SUBMISSION</span>
             <h2 id="bf-submit-review-title">What should the review team know?</h2>
             <p id="bf-submit-review-description">
-              Share the campaign context, goals, or key updates for the review team. This note will be saved
-              to campaign activity, whether this is the first submission or a revised draft.
+              Describe your goal or what changed. Your note will be saved with the campaign.
             </p>
             <div className="bf-submit-review-campaign">
               <span>Campaign</span>
@@ -843,7 +842,7 @@ export default function SavedSubmissionsPanel({ token, onOpenDraft, onNewDraft }
                 disabled={discussionBusy}
               />
               <div className="bf-discussion-form-footer">
-                <p>Comments stay attached to this campaign, regardless of its review status.</p>
+                <p>The team can see these comments.</p>
                 <button
                   type="submit"
                   className="bf-btn-primary"

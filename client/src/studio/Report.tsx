@@ -1,3 +1,4 @@
+import { imageIssues } from '../lib/imageAuditCopy'
 import { useState } from 'react'
 import {
   ListChecks,
@@ -19,12 +20,12 @@ import { post, message } from '../lib/api'
 import type { Draft, Finding } from './draft'
 
 const copyChecks = [
-  [SpellCheck, 'Brand terminology', 'Flag restricted words and phrases'],
+  [SpellCheck, 'Brand wording', 'Flag restricted words and phrases'],
   [ScanText, 'Claims & facts', 'Compare numbers with approved facts'],
   [AudioLines, 'Tone of voice', 'Check the writing against brand guidance'],
 ] as const
 const artChecks = [
-  [Palette, 'Brand palette', 'Compare dominant and approved colors'],
+  [Palette, 'Brand palette', 'Compare image colors with brand colors'],
   [Contrast, 'Text contrast', 'Check whether text is easy to read'],
   [Image, 'Logo & alt text', 'Review logo use and image descriptions'],
 ] as const
@@ -127,7 +128,7 @@ export default function Report({ draft, image, running, locate, replace, id, tok
   const partial = audit && audit.semanticStatus !== 'completed'
   const logo = art?.logoVerification
   const findings: Finding[] =
-    audit?.findings ?? art?.findings.map((f) => ({ ...f, originalSpan: null, suggestedSpan: null })) ?? []
+    audit?.findings ?? imageIssues(art).map((f) => ({ ...f, originalSpan: null, suggestedSpan: null }))
   const count = findings.length
   return (
     <section className="surface report" aria-label="Audit report" aria-busy={running}>
@@ -171,10 +172,7 @@ export default function Report({ draft, image, running, locate, replace, id, tok
       ) : (
         <div className="results">
           {partial && (
-            <p className="notice">
-              AI review was unavailable. Rule checks ran. Run the copy audit again before submitting for
-              review.
-            </p>
+            <p className="notice">AI review was unavailable. Run the copy audit again before submitting.</p>
           )}
           {!!audit?.privacy?.totalUniqueValues && (
             <p className="info-note">
@@ -201,7 +199,13 @@ export default function Report({ draft, image, running, locate, replace, id, tok
                       (f.severity === 'ERROR' ? 'bad' : f.severity === 'WARNING' ? 'warn' : 'neutral')
                     }
                   >
-                    {f.severity}
+                    {f.severity === 'ERROR'
+                      ? f.title === 'Image alt text is missing'
+                        ? 'Blocked'
+                        : 'High risk'
+                      : f.severity === 'WARNING'
+                        ? 'Warning'
+                        : 'Info'}
                   </span>
                   <code>{f.ruleCode || f.category}</code>
                 </div>
@@ -209,7 +213,16 @@ export default function Report({ draft, image, running, locate, replace, id, tok
                 <p>{f.message}</p>
                 {f.evidence && <blockquote>{f.evidence}</blockquote>}
                 {f.suggestion && <p>{f.suggestion}</p>}
-                {f.confidence && <small>{f.confidence}</small>}
+                {unique && f.suggestedSpan && (
+                  <p>
+                    <b>Replace with</b> · “{f.suggestedSpan}”
+                  </p>
+                )}
+                {f.confidence && (
+                  <small>
+                    {/^(low|medium|high)$/i.test(f.confidence) ? `${f.confidence} confidence` : f.confidence}
+                  </small>
+                )}
                 <div className="line">
                   {found && (
                     <button onClick={() => locate(span)}>
@@ -219,7 +232,7 @@ export default function Report({ draft, image, running, locate, replace, id, tok
                   )}
                   {unique && f.suggestedSpan && (
                     <button onClick={() => replace(draft.content.replace(span, () => f.suggestedSpan!))}>
-                      Apply “{f.suggestedSpan}”
+                      Apply suggestion
                     </button>
                   )}
                   {f.suggestion && (
@@ -251,32 +264,36 @@ export default function Report({ draft, image, running, locate, replace, id, tok
           {!!count && !id && <small>Save and reopen this draft to request an exception.</small>}
           {art && (
             <>
-              <h3>Artwork details</h3>
-              <p>
-                {art.image.name} · {art.image.width} × {art.image.height} px · {art.image.altTextLength} alt
-                text characters
-              </p>
-              {(['dominantColors', 'approvedColors'] as const).map((k) => (
-                <div key={k}>
-                  <strong>{k === 'dominantColors' ? 'Detected' : 'Approved'} colors</strong>
-                  <div className="line">
-                    {art.image[k].map((color, i) => (
-                      <span key={i} className="swatch">
-                        <i style={{ background: color }} />
-                        {color}
-                      </span>
-                    ))}
-                  </div>
+              <details className="audit-details">
+                <summary>Image and color details</summary>
+                <div className="stack">
+                  <p>
+                    {art.image.name} · {art.image.width} × {art.image.height} px · {art.image.altTextLength}{' '}
+                    alt text characters
+                  </p>
+                  {(['dominantColors', 'approvedColors'] as const).map((k) => (
+                    <div key={k}>
+                      <strong>{k === 'dominantColors' ? 'Detected' : 'Approved'} colors</strong>
+                      <div className="line">
+                        {art.image[k].map((color, i) => (
+                          <span key={i} className="swatch">
+                            <i style={{ background: color }} />
+                            {color}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  {art.image.colorAnalysis?.map((c) => (
+                    <small key={c.color}>
+                      {c.color} · {c.matchesPalette ? 'Matches' : 'Outside palette'} · Closest{' '}
+                      {c.nearestApprovedColor ?? '—'} · Distance {c.distance ?? '—'}
+                    </small>
+                  ))}
                 </div>
-              ))}
-              {art.image.colorAnalysis?.map((c) => (
-                <small key={c.color}>
-                  {c.color} · {c.matchesPalette ? 'Matches' : 'Outside palette'} · Closest{' '}
-                  {c.nearestApprovedColor ?? '—'} · Distance {c.distance ?? '—'}
-                </small>
-              ))}
+              </details>
               {logo && (
-                <details>
+                <details className="audit-details">
                   <summary>Logo · {logo.outcome.replaceAll('_', ' ')}</summary>
                   <p>{logo.summary}</p>
                   {logo.referenceLogo && (
@@ -287,7 +304,10 @@ export default function Report({ draft, image, running, locate, replace, id, tok
                 </details>
               )}
               {art.image.textContrastAnalysis && (
-                <ImageTextContrastReport analysis={art.image.textContrastAnalysis} />
+                <details className="audit-details">
+                  <summary>Text contrast details</summary>
+                  <ImageTextContrastReport analysis={art.image.textContrastAnalysis} />
+                </details>
               )}
             </>
           )}

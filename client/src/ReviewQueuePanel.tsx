@@ -1,10 +1,11 @@
+import { useCampaignPanels } from './ui/useCampaignPanels'
+import { imageIssues } from './lib/imageAuditCopy'
 import { request } from './lib/api'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { ImageAuditData } from './types/imageAudit'
 import ImageTextContrastReport from './ImageTextContrastReport'
 import CampaignChangeIntelligence from './CampaignChangeIntelligence'
 import ReleasePassportCard from './ReleasePassportCard'
-import { getReadableImageFindingCopy } from './lib/imageAuditCopy'
 
 const MIN_REVIEWER_OVERRIDE_LENGTH = 10
 
@@ -84,6 +85,7 @@ export default function ReviewQueuePanel({
   onInitialSelectionHandled,
 }: Props) {
   const [queue, setQueue] = useState<Summary[]>([])
+  const { list, detail, showDetail, showList } = useCampaignPanels()
   const [selected, setSelected] = useState<Detail | null>(null)
   const [loading, setLoading] = useState(true)
   const [openingId, setOpeningId] = useState<string | null>(null)
@@ -102,30 +104,20 @@ export default function ReviewQueuePanel({
   const [overrideDecisionNote, setOverrideDecisionNote] = useState('')
   const [overrideDecisionBusy, setOverrideDecisionBusy] = useState(false)
 
-  const gateFindingCandidates = selected
-    ? [...selected.findings, ...(selected.imageAuditData?.findings ?? [])]
-    : []
-  const releaseGateFindings = gateFindingCandidates.filter((finding, index, all) => {
-    if (finding.severity !== 'ERROR' && finding.severity !== 'WARNING') return false
+  const imageFindings = imageIssues(selected?.imageAuditData)
+  // Match the approval summary stored by the server for each review decision.
+  const gate = new Map<string, Finding | (typeof imageFindings)[number]>()
+  for (const finding of [...(selected?.findings ?? []), ...imageFindings]) {
+    if (finding.severity !== 'ERROR' && finding.severity !== 'WARNING') continue
     const key = [
       finding.category,
       finding.severity,
       finding.ruleCode ?? '',
       finding.title.trim().toLowerCase(),
     ].join('|')
-    return (
-      all.findIndex((candidate) =>
-        candidate.severity === 'ERROR' || candidate.severity === 'WARNING'
-          ? [
-              candidate.category,
-              candidate.severity,
-              candidate.ruleCode ?? '',
-              candidate.title.trim().toLowerCase(),
-            ].join('|') === key
-          : false,
-      ) === index
-    )
-  })
+    if (!gate.has(key)) gate.set(key, finding)
+  }
+  const releaseGateFindings = [...gate.values()]
   const isMissingAltTextHardStop = (finding: { severity: string; category: string; title: string }) =>
     finding.severity === 'ERROR' &&
     finding.category === 'ACCESSIBILITY' &&
@@ -181,6 +173,7 @@ export default function ReviewQueuePanel({
         }>(`/api/submissions/${encodeURIComponent(item.id)}`, {}, token)
         if (!data?.submission) throw new Error(data?.error ?? `Could not open submission.`)
         setSelected(data.submission)
+        showDetail()
         setCommentText('')
         setPendingOverrideDecision(null)
         setOverrideDecisionNote('')
@@ -190,7 +183,7 @@ export default function ReviewQueuePanel({
         setOpeningId(null)
       }
     },
-    [token],
+    [token, showDetail],
   )
 
   const openInitialSelection = useCallback(async () => {
@@ -326,9 +319,7 @@ export default function ReviewQueuePanel({
       requiresReviewerOverride &&
       commentText.trim().length < MIN_REVIEWER_OVERRIDE_LENGTH
     ) {
-      setError(
-        `Add a reviewer override reason of at least ${MIN_REVIEWER_OVERRIDE_LENGTH} characters. It will be linked to the findings being accepted.`,
-      )
+      setError(`Explain why you accept the issues in at least ${MIN_REVIEWER_OVERRIDE_LENGTH} characters.`)
       return
     }
 
@@ -358,9 +349,7 @@ export default function ReviewQueuePanel({
       requiresReviewerOverride &&
       commentText.trim().length < MIN_REVIEWER_OVERRIDE_LENGTH
     ) {
-      setError(
-        `Add a reviewer override reason of at least ${MIN_REVIEWER_OVERRIDE_LENGTH} characters. It will be linked to the findings being accepted.`,
-      )
+      setError(`Explain why you accept the issues in at least ${MIN_REVIEWER_OVERRIDE_LENGTH} characters.`)
       setPendingDecision(null)
       return
     }
@@ -433,7 +422,7 @@ export default function ReviewQueuePanel({
       <div className="bf-review-header">
         <div>
           <h1 className="bf-page-title">Review queue</h1>
-          <p className="bf-page-subtitle">Review campaigns, request changes and record decisions.</p>
+          <p className="bf-page-subtitle">Check campaigns and leave feedback.</p>
         </div>
         <button
           type="button"
@@ -482,7 +471,7 @@ export default function ReviewQueuePanel({
             <p id="bf-decision-confirmation-description">
               {pendingDecision === 'APPROVED'
                 ? requiresReviewerOverride
-                  ? `This will approve “${selected.title}” and record your reason against ${highRiskFindings.length} high-risk finding(s) and ${warningFindings.length} warning(s).`
+                  ? `This will approve “${selected.title}” and record your reason against ${releaseGateFindings.length} ${releaseGateFindings.length === 1 ? 'issue' : 'issues'}.`
                   : `This will mark “${selected.title}” as approved and complete the review.`
                 : `This will return “${selected.title}” to the creator so they can revise and resubmit it.`}
             </p>
@@ -494,7 +483,7 @@ export default function ReviewQueuePanel({
             )}
             {pendingDecision === 'APPROVED' && commentText.trim() && (
               <div className="bf-decision-confirmation-note">
-                <strong>{requiresReviewerOverride ? 'Reviewer override reason' : 'Approval note'}</strong>
+                <strong>{requiresReviewerOverride ? 'Reason for approval' : 'Approval note'}</strong>
                 <p>{commentText.trim()}</p>
                 {requiresReviewerOverride && (
                   <ul>
@@ -533,7 +522,7 @@ export default function ReviewQueuePanel({
       )}
 
       <div className="bf-review-layout">
-        <aside className="bf-review-list">
+        <aside ref={list} tabIndex={-1} className="bf-review-list">
           <div className="bf-review-list-header">
             <h2>{queueView === 'IN_REVIEW' ? 'Awaiting review' : historyLabel}</h2>
             <span>{visibleQueue.length}</span>
@@ -580,13 +569,14 @@ export default function ReviewQueuePanel({
                 type="button"
                 key={item.id}
                 className={`bf-review-queue-item ${selected?.id === item.id ? 'active' : ''}`}
+                aria-current={selected?.id === item.id ? 'true' : undefined}
                 aria-busy={openingId === item.id}
                 disabled={openingId !== null || decisionBusy || commentBusy || overrideDecisionBusy}
                 onClick={() => void openSubmission(item)}
               >
                 <span className="bf-review-queue-status">
-                  {item.status.replace(/_/g, ' ')} · {item._count.findings} findings · {item._count.comments}{' '}
-                  comments
+                  {item.status.replace(/_/g, ' ')} · {item._count.comments}{' '}
+                  {item._count.comments === 1 ? 'comment' : 'comments'}
                 </span>
                 <strong>{item.title}</strong>
                 <span className="bf-review-small">
@@ -598,7 +588,7 @@ export default function ReviewQueuePanel({
           )}
         </aside>
 
-        <div className="bf-review-detail" aria-busy={openingId !== null}>
+        <div ref={detail} tabIndex={-1} className="bf-review-detail" aria-busy={openingId !== null}>
           {openingId && (
             <div className="bf-review-opening-overlay" role="status" aria-live="polite">
               <div className="bf-review-opening-indicator">
@@ -630,6 +620,9 @@ export default function ReviewQueuePanel({
             </div>
           ) : (
             <>
+              <button type="button" className="back-to-campaigns" onClick={showList}>
+                ← Back to queue
+              </button>
               <header className="bf-review-detail-header">
                 <span className="bf-review-queue-status">{selected.status.replace(/_/g, ' ')}</span>
                 <h2>{selected.title}</h2>
@@ -637,13 +630,13 @@ export default function ReviewQueuePanel({
                   {selected.creator?.name ?? 'Creator'}
                   {selected.brandProfile?.name ? ` · ${selected.brandProfile.name}` : ''}
                   {' · '}
-                  {selected.revisions.length} revision(s)
+                  {selected.revisions.length} {selected.revisions.length === 1 ? 'revision' : 'revisions'}
                 </p>
               </header>
 
               {selected.status === 'IN_REVIEW' && (
-                <section className="bf-review-section" aria-label="Release compliance gate">
-                  <h3>Release compliance gate</h3>
+                <section className="bf-review-section" aria-label="Approval check">
+                  <h3>Approval check</h3>
                   <article className="bf-review-finding">
                     <div className="bf-review-finding-top">
                       <strong
@@ -656,48 +649,34 @@ export default function ReviewQueuePanel({
                         }`}
                       >
                         {approvalBlocked
-                          ? 'Blocked · required alt text missing'
+                          ? 'Blocked'
                           : highRiskFindings.length > 0
-                            ? 'High-risk review required'
+                            ? 'Review required'
                             : warningFindings.length > 0
-                              ? 'Reviewer sign-off required'
+                              ? 'Reason required'
                               : 'Ready for approval'}
                       </strong>
-                      <span>
-                        {hardStopFindings.length} hard stop(s) · {highRiskFindings.length} high-risk ·{' '}
-                        {warningFindings.length} warning(s)
-                      </span>
+                      {releaseGateFindings.length > 0 && (
+                        <span>
+                          {[
+                            approvalBlocked && 'Alt text required',
+                            highRiskFindings.length > 0 && `${highRiskFindings.length} high risk`,
+                            warningFindings.length > 0 &&
+                              `${warningFindings.length} ${warningFindings.length === 1 ? 'warning' : 'warnings'}`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      )}
                     </div>
                     <p>
                       {approvalBlocked
-                        ? 'Required image alt text is missing. Add a meaningful description and run Image Audit again. This deterministic requirement cannot be overridden. Other AI findings may still be accepted by a reviewer or manager with a reason.'
+                        ? 'Ask the creator to add alt text and run the image audit again before approval.'
                         : requiresReviewerOverride
-                          ? 'These findings are risk signals, not automatic vetoes. A reviewer or manager may accept AI-detected issues with a reason of at least 10 characters. BrandFlight records that reason against the exact findings in the activity log and signed Release Passport.'
-                          : 'No outstanding findings. The server still revalidates the audit receipts, campaign inputs and required audit status before approval.'}
+                          ? 'To approve, explain why you accept each issue. Your reason will appear in the activity log and Release Passport.'
+                          : 'No issues to review. We’ll check that the audits are current when you approve.'}
                     </p>
                   </article>
-                  {(requiresReviewerOverride || approvalBlocked) && (
-                    <ul className="bf-release-gate-finding-list">
-                      {releaseGateFindings.map((finding, index) => (
-                        <li key={`gate-${finding.ruleCode ?? 'rule'}-${finding.title}-${index}`}>
-                          <span>
-                            {isMissingAltTextHardStop(finding)
-                              ? 'Hard stop'
-                              : finding.severity === 'ERROR'
-                                ? 'High risk'
-                                : 'Warning'}
-                          </span>
-                          <strong>{finding.title}</strong>
-                          {finding.ruleCode && <code>{finding.ruleCode}</code>}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <p className="bf-review-note-hint">
-                    Hard stops apply to missing required alt text, missing or stale audit receipts, incomplete
-                    image assets, and unavailable required semantic checks. A reviewer note cannot bypass
-                    them.
-                  </p>
                 </section>
               )}
 
@@ -719,7 +698,7 @@ export default function ReviewQueuePanel({
                 selected.imageName ||
                 selected.imageAltText) && (
                 <section className="bf-review-section">
-                  <h3>Campaign image &amp; alt-text audit</h3>
+                  <h3>Image and alt text</h3>
                   {selected.imageUrl && (
                     <figure className="bf-review-image-preview">
                       <img
@@ -731,7 +710,6 @@ export default function ReviewQueuePanel({
                         }
                         loading="lazy"
                       />
-                      <figcaption>{selected.imageName || 'Campaign image'}</figcaption>
                     </figure>
                   )}
                   <p>
@@ -742,8 +720,36 @@ export default function ReviewQueuePanel({
                     <b>Alt text:</b> {selected.imageAltText?.trim() || 'No alt text supplied.'}
                   </p>
 
-                  {selected.imageAuditData ? (
+                  {selected.imageAuditData && (
                     <>
+                      <h3>Image issues ({imageFindings.length})</h3>
+                      {imageFindings.map((finding, index) => (
+                        <article className="bf-review-finding" key={`image-${finding.ruleCode}-${index}`}>
+                          <div className="bf-review-finding-top">
+                            <strong className={`bf-review-severity ${finding.severity.toLowerCase()}`}>
+                              {isMissingAltTextHardStop(finding)
+                                ? 'Blocked'
+                                : finding.severity === 'ERROR'
+                                  ? 'High risk'
+                                  : 'Warning'}
+                            </strong>
+                            <code>{finding.ruleCode}</code>
+                          </div>
+                          <h4>{finding.title}</h4>
+                          <p>{finding.message}</p>
+                          {finding.evidence && <p className="issue-evidence">{finding.evidence}</p>}
+                          {finding.suggestion && (
+                            <p>
+                              <b>Next step</b> · {finding.suggestion}
+                            </p>
+                          )}
+                        </article>
+                      ))}
+                    </>
+                  )}
+                  {selected.imageAuditData ? (
+                    <details className="audit-details" key={selected.id}>
+                      <summary>Logo, contrast and color details</summary>
                       {selected.imageAuditData.logoVerification && (
                         <section
                           className={`bf-logo-verification-card outcome-${selected.imageAuditData.logoVerification.outcome.toLowerCase()}`}
@@ -840,25 +846,13 @@ export default function ReviewQueuePanel({
                       <ImageTextContrastReport
                         analysis={selected.imageAuditData?.image.textContrastAnalysis}
                       />
-                      <p>
-                        <b>Image audit findings:</b> {selected.imageAuditData.totalFindings}
-                        {selected.imageAuditData.image.colorAnalysis
-                          ? selected.imageAuditData.totalFindings === 0
-                            ? ' — no configured image rules were triggered; this is not a full accessibility certification.'
-                            : ' — review the configured findings below.'
-                          : ' — saved result predates per-color checks; re-run Image Audit for a current comparison.'}
-                      </p>
-
                       <div className="bf-image-audit-review-summary">
                         <strong>
                           {selected.imageAuditData.image.colorAnalysis
-                            ? `${selected.imageAuditData.image.colorAnalysis.filter((item) => item.matchesPalette).length} of ${selected.imageAuditData.image.colorAnalysis.length} dominant colors within palette tolerance`
-                            : 'This saved audit predates per-color palette comparison; re-run Image Audit for detailed matching.'}
+                            ? `${selected.imageAuditData.image.colorAnalysis.filter((item) => item.matchesPalette).length} of ${selected.imageAuditData.image.colorAnalysis.length} main colors match the palette`
+                            : 'Run a new image audit to compare colors.'}
                         </strong>
-                        <span>
-                          Palette comparison is a simple RGB similarity check, not a full visual or WCAG
-                          assessment.
-                        </span>
+                        <span>The color check compares shades. Text contrast is checked separately.</span>
                       </div>
                       {selected.imageAuditData.image.colorAnalysis ? (
                         <div className="bf-color-audit-list bf-color-audit-list-review">
@@ -870,7 +864,7 @@ export default function ReviewQueuePanel({
                               <span className="bf-swatch-color" style={{ backgroundColor: item.color }} />
                               <div className="bf-color-audit-copy">
                                 <strong>{item.color}</strong>
-                                <span>{item.matchesPalette ? 'Within tolerance' : 'Outside tolerance'}</span>
+                                <span>{item.matchesPalette ? 'Matches' : 'Outside palette'}</span>
                               </div>
                               <div className="bf-color-audit-nearest">
                                 <small>Nearest approved</small>
@@ -900,66 +894,7 @@ export default function ReviewQueuePanel({
                           </div>
                         ))}
                       </div>
-
-                      {selected.imageAuditData.findings.map((finding, index) => (
-                        <article
-                          className="bf-review-finding"
-                          key={`image-${finding.ruleCode}-${finding.title}-${index}`}
-                        >
-                          <div className="bf-review-finding-top">
-                            <span>{finding.category}</span>
-                            <strong className={`bf-review-severity ${finding.severity.toLowerCase()}`}>
-                              {finding.severity}
-                            </strong>
-                            <code>{finding.ruleCode}</code>
-                          </div>
-                          <h4>{finding.title}</h4>
-                          <p>
-                            {finding.ruleCode === 'ACCESSIBILITY-02'
-                              ? getReadableImageFindingCopy(
-                                  finding,
-                                  selected.imageAuditData?.image.textContrastAnalysis,
-                                ).summary
-                              : finding.message}
-                          </p>
-                          {finding.ruleCode === 'ACCESSIBILITY-02' ? (
-                            <>
-                              <p>
-                                <b>What we found:</b>{' '}
-                                {
-                                  getReadableImageFindingCopy(
-                                    finding,
-                                    selected.imageAuditData?.image.textContrastAnalysis,
-                                  ).whatFound
-                                }
-                              </p>
-                              <p>
-                                <b>What to do:</b>{' '}
-                                {
-                                  getReadableImageFindingCopy(
-                                    finding,
-                                    selected.imageAuditData?.image.textContrastAnalysis,
-                                  ).whatToDo
-                                }
-                              </p>
-                            </>
-                          ) : (
-                            <>
-                              {finding.evidence && (
-                                <p>
-                                  <b>What we found:</b> {finding.evidence}
-                                </p>
-                              )}
-                              {finding.suggestion && (
-                                <p>
-                                  <b>What to do:</b> {finding.suggestion}
-                                </p>
-                              )}
-                            </>
-                          )}
-                        </article>
-                      ))}
-                    </>
+                    </details>
                   ) : (
                     <p className="bf-review-small">
                       Image metadata is saved, but an audit result is not attached.
@@ -969,26 +904,25 @@ export default function ReviewQueuePanel({
               )}
 
               <section className="bf-review-section">
-                <h3>Saved findings ({selected.findings.length})</h3>
+                <h3>Copy issues ({selected.findings.length})</h3>
                 {selected.findings.length === 0 ? (
-                  <p className="bf-review-small">No findings were saved.</p>
+                  <p className="bf-review-small">No copy issues were saved.</p>
                 ) : (
                   selected.findings.map((finding) => (
                     <article className="bf-review-finding" key={finding.id}>
                       <div className="bf-review-finding-top">
-                        <span>{finding.category}</span>
                         <strong className={`bf-review-severity ${finding.severity.toLowerCase()}`}>
-                          {finding.severity}
+                          {finding.severity === 'ERROR'
+                            ? 'High risk'
+                            : finding.severity === 'WARNING'
+                              ? 'Warning'
+                              : 'Info'}
                         </strong>
                         {finding.ruleCode && <code>{finding.ruleCode}</code>}
                       </div>
                       <h4>{finding.title}</h4>
                       <p>{finding.message}</p>
-                      {finding.evidence && (
-                        <p>
-                          <b>Evidence:</b> {finding.evidence}
-                        </p>
-                      )}
+                      {finding.evidence && <p className="issue-evidence">{finding.evidence}</p>}
                       {finding.suggestion && (
                         <p>
                           <b>Suggestion:</b> {finding.suggestion}
@@ -1004,9 +938,7 @@ export default function ReviewQueuePanel({
               <section className="bf-review-section">
                 <h3>Comments &amp; activity ({selected.comments.length})</h3>
                 {selected.comments.length === 0 ? (
-                  <p className="bf-review-small">
-                    No comments yet. Comments and decision notes will be kept together here.
-                  </p>
+                  <p className="bf-review-small">No comments yet.</p>
                 ) : (
                   selected.comments.map((comment) => (
                     <article
@@ -1036,7 +968,7 @@ export default function ReviewQueuePanel({
                         </>
                       ) : comment.body.startsWith('OVERRIDE REQUEST') ? (
                         <>
-                          <span className="bf-override-message-badge">Creator override request</span>
+                          <span className="bf-override-message-badge">Exception request</span>
                           {comment.overrideReasonCategory && (
                             <div className="bf-override-category-summary">
                               <span>Reason category</span>
@@ -1110,8 +1042,7 @@ export default function ReviewQueuePanel({
                                   disabled={overrideDecisionBusy}
                                 />
                                 <small>
-                                  A decision records reviewer acknowledgement only. Active findings remain
-                                  subject to the normal approval gate.
+                                  This records your response. You still need to review the campaign.
                                 </small>
                                 <div className="bf-override-decision-actions">
                                   <button
@@ -1216,7 +1147,7 @@ export default function ReviewQueuePanel({
                       {approvalBlocked
                         ? 'Comment or requested fix'
                         : requiresReviewerOverride
-                          ? 'Reviewer override reason (required to approve)'
+                          ? 'Reason for approval'
                           : 'Comment or decision note'}
                     </label>
                     <textarea
@@ -1229,23 +1160,23 @@ export default function ReviewQueuePanel({
                         approvalBlocked
                           ? 'Explain that meaningful alt text must be added and the image audit rerun…'
                           : requiresReviewerOverride
-                            ? 'Explain why each listed finding is acceptable or why it does not apply…'
-                            : 'Post a comment, or explain the changes needed before requesting changes…'
+                            ? 'Explain why you accept each issue…'
+                            : 'Add a comment or describe the changes you need…'
                       }
                       disabled={commentBusy || decisionBusy}
                     />
                     <div className="bf-review-comment-meter">
-                      <span>10 characters minimum for override reasons and change requests</span>
+                      <span>Use at least 10 characters for a reason or change request.</span>
                       <output className={commentText.trim().length >= 10 ? 'is-valid' : 'is-invalid'}>
                         {commentText.length.toLocaleString()} / 2,000
                       </output>
                     </div>
                     <p className="bf-review-note-hint">
                       {approvalBlocked
-                        ? 'Approval is unavailable until the creator adds meaningful alt text and runs Image Audit again. Use this comment to explain the required fix.'
+                        ? 'Ask the creator to add alt text and check the image again.'
                         : requiresReviewerOverride
-                          ? `Approval requires at least ${MIN_REVIEWER_OVERRIDE_LENGTH} characters. The reason will be attached to each high-risk finding and warning listed above, stored in activity, and included in the signed Release Passport.`
-                          : 'Post Comment saves a discussion note. Any optional approval note is also kept in campaign activity.'}
+                          ? `Your reason will be saved with the issues you accept.`
+                          : 'The team can see your note.'}
                     </p>
                     <div className="bf-review-decision-buttons">
                       <button

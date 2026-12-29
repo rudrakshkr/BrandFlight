@@ -75,8 +75,7 @@ export default function BrandContrastAnalyzer({ colors }: Props) {
           <span className="bf-contrast-eyebrow">ACCESSIBILITY · WCAG 2.1</span>
           <h3 id="bf-contrast-title">Brand colour contrast</h3>
           <p>
-            Choose approved brand colours or enter custom hex values. Recommendations are always selected from
-            the approved palette.
+            Choose two brand colors or enter their hex values.
           </p>
         </div>
         <span className="bf-contrast-count">{palette.length} palette colours</span>
@@ -279,9 +278,7 @@ export default function BrandContrastAnalyzer({ colors }: Props) {
       )}
 
       <p className="bf-contrast-disclaimer">
-        This checks opaque six-digit hex pairs using the WCAG relative-luminance formula. It does not assess
-        text over photographs, gradients, transparency, font sizing, layout, or full WCAG conformance.
-        Recommendations are previews only and do not change the saved brand palette.
+        This preview checks solid colors only. It leaves the saved palette unchanged.
       </p>
     </section>
   )

@@ -191,7 +191,7 @@ export default function Studio({ id, markDirty, token, brand, startBlank, image,
         if (!alive.current) return
         update({ audit })
       }
-      if (matchMedia('(max-width: 820px)').matches)
+      if (report.current && report.current.getBoundingClientRect().top > window.innerHeight / 2)
         report.current?.scrollIntoView({
           behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
         })
@@ -208,7 +208,7 @@ export default function Studio({ id, markDirty, token, brand, startBlank, image,
       <header className="spread studio-head">
         <div>
           <h1>{id ? 'Edit campaign' : 'Campaign studio'}</h1>
-          <p>Check copy and artwork against your brand guidelines.</p>
+          <p>Check your text and images against brand rules.</p>
         </div>
         <div className="line">
           {!id && brandProfileId === 'brandflight-demo' && (
@@ -335,7 +335,7 @@ export default function Studio({ id, markDirty, token, brand, startBlank, image,
                   </div>
                   <small className="privacy">
                     <ShieldCheck />
-                    Recognized personal details are masked before AI review.
+                    We hide detected personal details before AI review.
                   </small>
                 </div>
               )}

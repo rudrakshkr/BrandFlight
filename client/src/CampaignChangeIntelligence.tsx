@@ -119,22 +119,7 @@ export default function CampaignChangeIntelligence({
     [previous, currentImageAltText, altTextChanged],
   )
 
-  if (!latest || !previous) {
-    return (
-      <section className="bf-review-section bf-change-intelligence">
-        <div className="bf-change-heading">
-          <div>
-            <span className="bf-change-eyebrow">CAMPAIGN CHANGE INTELLIGENCE</span>
-            <h3>Revision comparison</h3>
-          </div>
-          <span className="bf-change-version">{latest ? `v${latest.version}` : 'No revisions'}</span>
-        </div>
-        <p className="bf-change-empty">
-          A comparison will appear after the campaign has at least two saved revisions.
-        </p>
-      </section>
-    )
-  }
+  if (!latest || !previous) return null
 
   const imageAssetChanged =
     previous.imageUrl !== currentImageUrl || previous.imagePublicId !== currentImagePublicId
@@ -146,7 +131,6 @@ export default function CampaignChangeIntelligence({
     <section className="bf-review-section bf-change-intelligence">
       <div className="bf-change-heading">
         <div>
-          <span className="bf-change-eyebrow">CAMPAIGN CHANGE INTELLIGENCE</span>
           <h3>What changed since v{previous.version}?</h3>
         </div>
         <span className="bf-change-version">
@@ -155,101 +139,101 @@ export default function CampaignChangeIntelligence({
       </div>
 
       {diff?.limited ? (
-        <p className="bf-change-empty">
-          This campaign is too large for the inline comparison preview. Revision snapshots are still retained.
-        </p>
+        <p className="bf-change-empty">This text is too long to compare here. Both versions are saved.</p>
       ) : diff ? (
         <>
           <div className="bf-change-metrics">
-            <span className="bf-change-added">+{diff.added} words added</span>
-            <span className="bf-change-removed">−{diff.removed} words removed</span>
+            {previousContent === currentContent ? (
+              <span>Copy unchanged</span>
+            ) : (
+              <>
+                <span className="bf-change-added">Words added · {diff.added}</span>
+                <span className="bf-change-removed">Words removed · {diff.removed}</span>
+              </>
+            )}
             {imageAssetChanged && <span className="bf-change-image">Image changed</span>}
             {altTextChanged && <span className="bf-change-image">Alt text changed</span>}
             {!imageChanged && (previous.imageUrl || currentImageUrl) && (
               <span className="bf-change-unchanged">Image and alt text unchanged</span>
             )}
           </div>
-          <div className="bf-change-diff" aria-label="Word-level revision comparison">
-            {diff.parts.map((part, index) =>
-              part.type === 'added' ? (
-                <ins key={`${part.type}-${index}`}>{part.text}</ins>
-              ) : part.type === 'removed' ? (
-                <del key={`${part.type}-${index}`}>{part.text}</del>
-              ) : (
-                <span key={`${part.type}-${index}`}>{part.text}</span>
-              ),
-            )}
-          </div>
+          {previousContent !== currentContent && (
+            <div className="bf-change-diff" aria-label="Word-level revision comparison">
+              {diff.parts.map((part, index) =>
+                part.type === 'added' ? (
+                  <ins key={`${part.type}-${index}`}>{part.text}</ins>
+                ) : part.type === 'removed' ? (
+                  <del key={`${part.type}-${index}`}>{part.text}</del>
+                ) : (
+                  <span key={`${part.type}-${index}`}>{part.text}</span>
+                ),
+              )}
+            </div>
+          )}
         </>
       ) : null}
-      <section className="bf-change-media" aria-label="Image and alt-text changes">
-        <div className="bf-change-media-heading">
-          <h4>Image &amp; alt-text changes</h4>
-          <span>
-            {imageAssetChanged
-              ? 'Image asset updated'
-              : altTextChanged
-                ? 'Alt text updated'
-                : 'No media changes'}
-          </span>
-        </div>
-        <div className="bf-change-media-grid">
-          <article className="bf-change-media-card">
-            <strong>Previous · v{previous.version}</strong>
-            {previous.imageUrl ? (
-              <img
-                src={previous.imageUrl}
-                alt={
-                  previousAltText === 'No alt text supplied.' ? 'Previous campaign image' : previousAltText
-                }
-                loading="lazy"
-              />
-            ) : (
-              <div className="bf-change-no-image">No image attached</div>
-            )}
-            <small>Alt text</small>
-            <p>{previousAltText}</p>
-          </article>
-          <article className="bf-change-media-card current">
-            <strong>Current · v{latest.version}</strong>
-            {currentImageUrl ? (
-              <img
-                src={currentImageUrl}
-                alt={currentAltText === 'No alt text supplied.' ? 'Current campaign image' : currentAltText}
-                loading="lazy"
-              />
-            ) : (
-              <div className="bf-change-no-image">No image attached</div>
-            )}
-            <small>Alt text</small>
-            <p>{currentAltText}</p>
-          </article>
-        </div>
-        {altTextChanged && altTextDiff && (
-          <div className="bf-change-alt-diff" aria-label="Alt-text changes">
-            <strong>Alt-text diff</strong>
-            {altTextDiff.limited ? (
-              <p>Alt text is too long for an inline comparison.</p>
-            ) : (
-              <p>
-                {altTextDiff.parts.map((part, index) =>
-                  part.type === 'added' ? (
-                    <ins key={`alt-${part.type}-${index}`}>{part.text}</ins>
-                  ) : part.type === 'removed' ? (
-                    <del key={`alt-${part.type}-${index}`}>{part.text}</del>
-                  ) : (
-                    <span key={`alt-${part.type}-${index}`}>{part.text}</span>
-                  ),
-                )}
-              </p>
-            )}
+      {imageChanged && (
+        <section className="bf-change-media" aria-label="Image and alt-text changes">
+          <div className="bf-change-media-heading">
+            <h4>Image &amp; alt-text changes</h4>
+            <span>
+              {imageAssetChanged ? 'Image changed' : altTextChanged ? 'Alt text updated' : 'No media changes'}
+            </span>
           </div>
-        )}
-      </section>
-      <p className="bf-change-footnote">
-        Compared with saved revision snapshots. Image previews and alt-text changes are shown separately from
-        the copy diff. Re-run preflight after edits; the diff itself does not determine compliance.
-      </p>
+          <div className="bf-change-media-grid">
+            <article className="bf-change-media-card">
+              <strong>Previous · v{previous.version}</strong>
+              {previous.imageUrl ? (
+                <img
+                  src={previous.imageUrl}
+                  alt={
+                    previousAltText === 'No alt text supplied.' ? 'Previous campaign image' : previousAltText
+                  }
+                  loading="lazy"
+                />
+              ) : (
+                <div className="bf-change-no-image">No image attached</div>
+              )}
+              <small>Alt text</small>
+              <p>{previousAltText}</p>
+            </article>
+            <article className="bf-change-media-card current">
+              <strong>Current · v{latest.version}</strong>
+              {currentImageUrl ? (
+                <img
+                  src={currentImageUrl}
+                  alt={currentAltText === 'No alt text supplied.' ? 'Current campaign image' : currentAltText}
+                  loading="lazy"
+                />
+              ) : (
+                <div className="bf-change-no-image">No image attached</div>
+              )}
+              <small>Alt text</small>
+              <p>{currentAltText}</p>
+            </article>
+          </div>
+          {altTextChanged && altTextDiff && (
+            <div className="bf-change-alt-diff" aria-label="Alt-text changes">
+              <strong>Alt text changes</strong>
+              {altTextDiff.limited ? (
+                <p>Alt text is too long for an inline comparison.</p>
+              ) : (
+                <p>
+                  {altTextDiff.parts.map((part, index) =>
+                    part.type === 'added' ? (
+                      <ins key={`alt-${part.type}-${index}`}>{part.text}</ins>
+                    ) : part.type === 'removed' ? (
+                      <del key={`alt-${part.type}-${index}`}>{part.text}</del>
+                    ) : (
+                      <span key={`alt-${part.type}-${index}`}>{part.text}</span>
+                    ),
+                  )}
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
     </section>
   )
 }

@@ -1,3 +1,5 @@
+import { extractDominantColors } from "../lib/dominant-colors.js";
+import { contrastFindings, type ImageFinding } from "../lib/image-findings.js";
 import { Router, type Request, type Response } from "express";
 import { uploadImage, downloadCloudinaryImage, MAX_IMAGE_BYTES } from "../lib/image-storage.js";
 import multer from "multer";
@@ -92,24 +94,6 @@ const upload = multer({
   },
 });
 
-type ImageFinding = {
-  category: "VISUAL" | "ACCESSIBILITY";
-  severity: "WARNING" | "ERROR";
-  title: string;
-  message: string;
-  evidence: string;
-  suggestion: string;
-  ruleCode: string;
-  confidence: string;
-};
-
-type ColorBin = {
-  count: number;
-  r: number;
-  g: number;
-  b: number;
-};
-
 function hexToRgb(hex: string): [number, number, number] | null {
   if (!/^#[0-9a-f]{6}$/i.test(hex)) return null;
 
@@ -122,49 +106,6 @@ function hexToRgb(hex: string): [number, number, number] | null {
 
 function colorDistance(a: [number, number, number], b: [number, number, number]): number {
   return Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
-}
-
-async function extractDominantColors(buffer: Buffer): Promise<string[]> {
-  const { data, info } = await sharp(buffer, {
-    limitInputPixels: 40_000_000,
-  })
-    .rotate()
-    .flatten({ background: "#FFFFFF" })
-    .resize({ width: 64, height: 64, fit: "inside" })
-    .removeAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-
-  const bins = new Map<string, ColorBin>();
-
-  for (let i = 0; i < data.length; i += info.channels) {
-    const r = data[i] ?? 0;
-    const g = data[i + 1] ?? 0;
-    const b = data[i + 2] ?? 0;
-
-    // Group nearby RGB values to reduce sensitivity to antialiasing and noise.
-    const key = `${Math.floor(r / 32)}-${Math.floor(g / 32)}-${Math.floor(b / 32)}`;
-    const bin = bins.get(key) ?? { count: 0, r: 0, g: 0, b: 0 };
-
-    bin.count += 1;
-    bin.r += r;
-    bin.g += g;
-    bin.b += b;
-    bins.set(key, bin);
-  }
-
-  return [...bins.values()]
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 5)
-    .map((bin) => {
-      const channels = [bin.r, bin.g, bin.b].map((sum) =>
-        Math.round(sum / bin.count)
-          .toString(16)
-          .padStart(2, "0"),
-      );
-
-      return `#${channels.join("")}`.toUpperCase();
-    });
 }
 
 async function processImageAudit(req: Request, res: Response) {
@@ -271,6 +212,7 @@ async function processImageAudit(req: Request, res: Response) {
   }
 
   const dominantColors = await extractDominantColors(imageBuffer);
+  if (!dominantColors.length) return res.status(400).json({ error: "Choose an image with visible content." });
   const approvedColors = brand.brandColors
     .filter((color) => hexToRgb(color) !== null)
     .map((color) => color.toUpperCase());
@@ -278,7 +220,8 @@ async function processImageAudit(req: Request, res: Response) {
   const visualRuleCode = brand.rules.find((rule) => rule.category === "VISUAL")?.ruleCode ?? "VISUAL-01";
 
   const accessibilityRuleCode =
-    brand.rules.find((rule) => rule.category === "ACCESSIBILITY")?.ruleCode ?? "ACCESSIBILITY-01";
+    brand.rules.find((rule) => rule.category === "ACCESSIBILITY" && rule.ruleCode !== "ACCESSIBILITY-02")
+      ?.ruleCode ?? "ACCESSIBILITY-01";
   const textContrastRuleCode =
     brand.rules.find((rule) => rule.ruleCode === "ACCESSIBILITY-02")?.ruleCode ?? "ACCESSIBILITY-02";
 
@@ -333,15 +276,15 @@ async function processImageAudit(req: Request, res: Response) {
     findings.push({
       category: "VISUAL",
       severity: "WARNING",
-      title: "Some dominant image colors differ from the brand palette",
-      message: `${offPaletteColors.length} of ${colorAnalysis.length} extracted dominant colors are outside the configured RGB-distance tolerance (≤ ${COLOR_DISTANCE_THRESHOLD}). This is a palette similarity signal, not a full visual or accessibility assessment.`,
+      title: "Colors outside the brand palette",
+      message: `${offPaletteColors.length} of ${colorAnalysis.length} main colors differ from the approved colors.`,
       evidence: offPaletteColors
         .map(
           (item) =>
             `${item.color} (nearest ${item.nearestApprovedColor ?? "no match"}, distance ${item.distance ?? "n/a"})`,
         )
         .join("; "),
-      suggestion: `Review the flagged colors. If they are intentional, consider whether the approved palette should include them; otherwise adjust the image toward: ${approvedColors.join(", ")}.`,
+      suggestion: "Use a closer brand color, or explain why you chose this one.",
       ruleCode: visualRuleCode,
       confidence: "Deterministic Match",
     });
@@ -430,47 +373,15 @@ async function processImageAudit(req: Request, res: Response) {
         category: "ACCESSIBILITY",
         severity: "WARNING",
         title: "Visible text needs manual contrast review",
-        message:
-          "The vision model indicated that text may be present but could not return a usable region for deterministic pixel sampling.",
+        message: "Text may be present, but we could not locate it reliably.",
         evidence: textContrastAnalysis.summary,
-        suggestion:
-          "Inspect the exported artwork and measure the actual foreground and adjacent background colours. Add a solid backing surface if text overlaps a photograph or gradient.",
+        suggestion: "Check the text against its background in the exported image.",
         ruleCode: textContrastRuleCode,
         confidence: "Manual review required",
       });
     }
 
-    for (const region of textContrastAnalysis.regions) {
-      if (region.evaluation === "PIXEL_PASS") continue;
-      const measuredFail = region.evaluation === "PIXEL_FAIL";
-      const roleLabel =
-        region.role === "UNKNOWN" ? "unclassified text" : region.role.toLowerCase().replace(/_/g, " ");
-      findings.push({
-        category: "ACCESSIBILITY",
-        severity: "WARNING",
-        title: measuredFail ? "Measured text contrast is below target" : "Text contrast needs manual review",
-        message: measuredFail
-          ? `Pixel sampling measured ${region.contrastRatio?.toFixed(2) ?? "unknown"}:1 for ${roleLabel}, below the ${region.targetRatio.toFixed(1)}:1 screening target. The text region was AI-located; colour samples came from the uploaded image pixels.`
-          : `A reliable pixel measurement could not be made for ${roleLabel} in this region (${region.backgroundType.toLowerCase()} local background, ${region.confidence.toLowerCase()} detection confidence).`,
-        evidence: [
-          region.text ? `Visible text: "${region.text}"` : "Visible text was detected.",
-          `Region: ${region.location || "unspecified"}`,
-          `Pixel-sampled foreground: ${region.foregroundHex || "unavailable"}`,
-          `Pixel-sampled background: ${region.backgroundHex || "not measurable"}`,
-          region.contrastRatio === null
-            ? "Contrast ratio: not calculated"
-            : `Pixel-sampled contrast: ${region.contrastRatio.toFixed(2)}:1`,
-          region.measurementNote,
-        ].join("; "),
-        suggestion: measuredFail
-          ? region.recommendedForeground
-            ? `Try ${region.recommendedForeground} as the text colour on this sampled solid background. Recheck the final exported image and intended typography before publishing.`
-            : "Increase contrast by changing the text colour or placing the text on a solid background. Recheck the final exported image manually."
-          : `${region.measurementNote} Inspect this text in the source design and measure the actual text and adjacent background colours before publishing.`,
-        ruleCode: textContrastRuleCode,
-        confidence: measuredFail ? "Pixel-sampled · deterministic" : "Manual review required",
-      });
-    }
+    findings.push(...contrastFindings(textContrastAnalysis.regions, textContrastRuleCode));
   } catch {
     textContrastAnalysis = {
       status: "UNAVAILABLE",
@@ -483,11 +394,9 @@ async function processImageAudit(req: Request, res: Response) {
       category: "ACCESSIBILITY",
       severity: "WARNING",
       title: "Text contrast screening unavailable",
-      message:
-        "BrandFlight could not complete text-region location and deterministic pixel sampling for this image.",
+      message: "We could not measure the contrast in this image.",
       evidence: "The contrast check could not be completed.",
-      suggestion:
-        "Retry the image audit. Until pixel sampling succeeds, manually inspect text against its actual background using a trusted contrast measurement workflow.",
+      suggestion: "Try again or check the text against its background by hand.",
       ruleCode: textContrastRuleCode,
       confidence: "Manual review required",
     });

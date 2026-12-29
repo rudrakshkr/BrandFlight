@@ -10,7 +10,9 @@ interface NumericMatch {
 }
 
 function extractNumericMatches(text: string): NumericMatch[] {
-  const expression = /(?:₹|\$)?\s*\d+(?:[.,]\d+)?\s*(?:%|percent|days?|hours?|minutes?|months?|years?)?/gi;
+  // Match grouped prices (including Indian grouping) as one expression.
+  const expression =
+    /(?:[₹$]\s*)?(?:\d{1,3}(?:,\d{2})*,\d{3}(?:,\d{3})*(?!\d)|\d+)(?:\.\d+|,\d+)?(?:\s*(?:%|(?:percent|days?|hours?|minutes?|months?|years?)\b))?/gi;
   return [...text.matchAll(expression)].map((match) => {
     const start = match.index ?? 0;
     return {
@@ -21,8 +23,16 @@ function extractNumericMatches(text: string): NumericMatch[] {
   });
 }
 
-function normalize(value: string): string {
-  return value.replace(/\s+/g, "").toLowerCase();
+export function numericKey(value: string): string {
+  return value
+    .replace(/\s+/g, "")
+    .toLowerCase()
+    .replace(/percent$/, "%")
+    .replace(/^([₹$]?\d{1,3}(?:,\d{2})*(?:,\d{3})+)(?!\d)/, (amount) => amount.replaceAll(",", ""))
+    .replace(/\.(\d+)/, (_, digits: string) => {
+      const fraction = digits.replace(/0+$/, "");
+      return fraction ? `.${fraction}` : "";
+    });
 }
 
 /**
@@ -36,9 +46,7 @@ export function findUnverifiedNumericClaims(
   excludedRanges: readonly TextRange[] = [],
 ): string[] {
   const approvedNumbers = new Set(
-    approvedFacts.flatMap((fact) =>
-      extractNumericMatches(fact).map((match) => normalize(match.value)),
-    ),
+    approvedFacts.flatMap((fact) => extractNumericMatches(fact).map((match) => numericKey(match.value))),
   );
   const seen = new Set<string>();
   const claims: string[] = [];
@@ -50,7 +58,7 @@ export function findUnverifiedNumericClaims(
     if (overlapsExcludedRange) continue;
 
     const claim = match.value.trim();
-    const key = normalize(claim);
+    const key = numericKey(claim);
     if (approvedNumbers.has(key) || seen.has(key)) continue;
 
     seen.add(key);

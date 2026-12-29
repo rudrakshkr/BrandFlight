@@ -1,5 +1,5 @@
 import { request } from './lib/api'
-import { BookOpen, CheckCheck, ArrowUpRight } from 'lucide-react'
+import { BookOpen, CheckCheck, ArrowUpRight, ChevronRight } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 interface SubmissionSummary {
@@ -58,14 +58,16 @@ const STATUS_META: Record<string, { label: string; className: string }> = {
 
 function dateLabel(value: string) {
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString()
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 const OVERRIDE_REASON_LABELS: Record<OverrideReasonCategory, string> = {
   RULE_UNCLEAR: 'Rule unclear',
   CHANNEL_EXCEPTION: 'Channel exception',
-  FALSE_POSITIVE: 'False positive',
-  UNCATEGORIZED: 'Legacy / uncategorized',
+  FALSE_POSITIVE: 'Incorrect warning',
+  UNCATEGORIZED: 'Other',
 }
 
 export default function ManagerDashboard({
@@ -155,7 +157,7 @@ export default function ManagerDashboard({
       <header className="bf-manager-hero">
         <div>
           <h1 className="bf-page-title">Workspace overview</h1>
-          <p className="bf-page-subtitle">Track reviews and see where your team needs clearer guidance.</p>
+          <p className="bf-page-subtitle">Track campaigns and review requests.</p>
         </div>
         <button
           type="button"
@@ -166,7 +168,7 @@ export default function ManagerDashboard({
           }}
           disabled={loading || insightsLoading}
         >
-          {loading || insightsLoading ? 'Refreshing…' : 'Refresh overview'}
+          {loading || insightsLoading ? 'Refreshing…' : 'Refresh'}
         </button>
       </header>
 
@@ -176,8 +178,8 @@ export default function ManagerDashboard({
             <CheckCheck />
           </span>
           <span>
-            <strong>Review Queue</strong>
-            <small>Open submitted campaigns and record reviewer decisions.</small>
+            <strong>Review queue</strong>
+            <small>Review submissions and give feedback.</small>
           </span>
           <span className="bf-manager-action-arrow" aria-hidden="true">
             <ArrowUpRight />
@@ -188,8 +190,8 @@ export default function ManagerDashboard({
             <BookOpen />
           </span>
           <span>
-            <strong>Brand Rulebook &amp; Facts</strong>
-            <small>Maintain terminology rules, approved claims, and brand colors.</small>
+            <strong>Brand rulebook</strong>
+            <small>Edit rules, facts and colors.</small>
           </span>
           <span className="bf-manager-action-arrow" aria-hidden="true">
             <ArrowUpRight />
@@ -205,42 +207,128 @@ export default function ManagerDashboard({
 
       <section className="bf-manager-metrics" aria-label="Submission status overview">
         <article className="bf-manager-metric bf-manager-metric-total">
-          <span className="bf-manager-metric-label">All submissions</span>
+          <span className="bf-manager-metric-label">Total</span>
           <strong>{loading ? '—' : counts.total}</strong>
-          <span className="bf-manager-metric-note">Across all creators</span>
         </article>
         <article className="bf-manager-metric">
           <span className="bf-manager-metric-label">In review</span>
           <strong>{loading ? '—' : counts.inReview}</strong>
-          <span className="bf-manager-metric-note">Awaiting a decision</span>
         </article>
         <article className="bf-manager-metric">
-          <span className="bf-manager-metric-label">Changes requested</span>
+          <span className="bf-manager-metric-label">Needs edits</span>
           <strong>{loading ? '—' : counts.changesRequested}</strong>
-          <span className="bf-manager-metric-note">Returned to creators</span>
         </article>
         <article className="bf-manager-metric">
           <span className="bf-manager-metric-label">Approved</span>
           <strong>{loading ? '—' : counts.approved}</strong>
-          <span className="bf-manager-metric-note">Cleared by review</span>
         </article>
+      </section>
+
+      <section className="bf-manager-table-card">
+        <div className="bf-manager-table-header">
+          <div>
+            <h2>Submission register</h2>
+            <p>
+              {filtered.length} of {submissions.length} campaigns
+            </p>
+          </div>
+          <label className="bf-manager-filter">
+            <span className="bf-manager-sr-only">Filter submissions by status</span>
+            <select value={filter} onChange={(event) => setFilter(event.target.value)}>
+              <option value="ALL">All statuses</option>
+              <option value="DRAFT">Draft</option>
+              <option value="IN_REVIEW">In review</option>
+              <option value="CHANGES_REQUESTED">Changes requested</option>
+              <option value="APPROVED">Approved</option>
+            </select>
+          </label>
+        </div>
+
+        {loading ? (
+          <div className="bf-manager-empty">Loading campaigns…</div>
+        ) : filtered.length === 0 ? (
+          <div className="bf-manager-empty">
+            <strong>No submissions in this view</strong>
+            <p>Try another status.</p>
+          </div>
+        ) : (
+          <div className="bf-manager-register">
+            <table className="bf-manager-table" aria-label="Campaigns">
+              <thead>
+                <tr>
+                  <th>Campaign</th>
+                  <th>Creator</th>
+                  <th>Status</th>
+                  <th>Reviewer</th>
+                  <th>Updated</th>
+                  <th>Activity</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((item) => {
+                  const meta = STATUS_META[item.status] ?? {
+                    label: item.status.replace(/_/g, ' '),
+                    className: 'draft',
+                  }
+                  return (
+                    <tr key={item.id}>
+                      <td className="register-name">
+                        <button
+                          type="button"
+                          className="bf-manager-row-clickable"
+                          onClick={() => onOpenSubmission(item.id)}
+                        >
+                          <span>{item.title}</span>
+                          <ChevronRight size={17} aria-hidden="true" />
+                        </button>
+                        <small>{item.brandProfile?.name ?? 'BrandFlight'}</small>
+                      </td>
+                      <td>
+                        <span className="register-label">Creator</span>
+                        {item.creator?.name ?? 'Unknown'}
+                      </td>
+                      <td className="register-status">
+                        <span className={`bf-manager-status ${meta.className}`}>{meta.label}</span>
+                      </td>
+                      <td>
+                        <span className="register-label">Reviewer</span>
+                        {item.reviewer?.name ?? 'Unassigned'}
+                      </td>
+                      <td className="register-date">
+                        <span className="register-label">Updated</span>
+                        <time dateTime={item.updatedAt}>{dateLabel(item.updatedAt)}</time>
+                      </td>
+                      <td className="register-activity">
+                        <span>
+                          {item._count?.revisions ?? 0}{' '}
+                          {item._count?.revisions === 1 ? 'revision' : 'revisions'}
+                        </span>
+                        <span>
+                          {item._count?.comments ?? 0} {item._count?.comments === 1 ? 'comment' : 'comments'}
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="bf-manager-register-footnote">Select a campaign to see its details.</p>
       </section>
 
       <section className="bf-governance-insights" aria-labelledby="bf-governance-insights-title">
         <header className="bf-governance-insights-header">
           <div>
-            <span className="bf-governance-eyebrow">REVIEW INSIGHTS</span>
-            <h2 id="bf-governance-insights-title">Override request patterns</h2>
-            <p>
-              Use creator-selected reasons and referenced rules to identify guidance that may need review.
-            </p>
+            <h2 id="bf-governance-insights-title">Exception requests</h2>
+            <p>See why creators asked for exceptions.</p>
           </div>
-          <span className="bf-governance-period">All-time view</span>
+          <span className="bf-governance-period">All time</span>
         </header>
 
         {insightsLoading ? (
           <div className="bf-governance-empty" aria-live="polite">
-            Loading override patterns…
+            Loading requests…
           </div>
         ) : insightsError ? (
           <div className="bf-governance-empty bf-governance-error" role="alert">
@@ -248,11 +336,7 @@ export default function ManagerDashboard({
           </div>
         ) : governanceInsights && governanceInsights.totalRequests === 0 ? (
           <div className="bf-governance-empty">
-            <strong>No override requests recorded yet</strong>
-            <p>
-              When creators submit override requests, their reason categories and rule references will appear
-              here.
-            </p>
+            <strong>No requests yet</strong>
           </div>
         ) : governanceInsights ? (
           <>
@@ -262,15 +346,15 @@ export default function ManagerDashboard({
                 <strong>{governanceInsights.totalRequests}</strong>
               </article>
               <article>
-                <span>Awaiting acknowledgement</span>
+                <span>Pending</span>
                 <strong>{governanceInsights.pending}</strong>
               </article>
               <article>
-                <span>Acknowledged · accepted</span>
+                <span>Accepted</span>
                 <strong>{governanceInsights.accepted}</strong>
               </article>
               <article>
-                <span>Acknowledged · rejected</span>
+                <span>Rejected</span>
                 <strong>{governanceInsights.rejected}</strong>
               </article>
             </div>
@@ -278,8 +362,7 @@ export default function ManagerDashboard({
             <div className="bf-governance-breakdowns">
               <section className="bf-governance-breakdown">
                 <div className="bf-governance-breakdown-heading">
-                  <h3>Reasons selected</h3>
-                  <span>Creator-reported context</span>
+                  <h3>Reasons</h3>
                 </div>
                 <div className="bf-governance-reason-list">
                   {governanceInsights.categories.map((item) => (
@@ -300,11 +383,10 @@ export default function ManagerDashboard({
 
               <section className="bf-governance-breakdown">
                 <div className="bf-governance-breakdown-heading">
-                  <h3>Frequently referenced rules</h3>
-                  <span>Top rule codes</span>
+                  <h3>Most cited rules</h3>
                 </div>
                 {governanceInsights.topRules.length === 0 ? (
-                  <div className="bf-governance-no-rules">No rule codes were captured in these requests.</div>
+                  <div className="bf-governance-no-rules">No rules were cited.</div>
                 ) : (
                   <div className="bf-governance-rule-list">
                     {governanceInsights.topRules.map((item) => (
@@ -334,8 +416,8 @@ export default function ManagerDashboard({
                             }
                           >
                             {item.total >= governanceInsights.recurringRuleThreshold
-                              ? 'Recurring signal'
-                              : 'Early signal'}
+                              ? 'Frequent'
+                              : 'Occasional'}
                           </span>
                         </div>
                       </article>
@@ -346,102 +428,11 @@ export default function ManagerDashboard({
             </div>
 
             <p className="bf-governance-footnote">
-              Rule references appearing {governanceInsights.recurringRuleThreshold} or more times are marked
-              as recurring signals. Legacy / uncategorized includes older requests recorded before structured
-              reason categories were introduced. These patterns indicate where to inspect guidance; they do
-              not prove a rule is incorrect. An accepted acknowledgement does not resolve findings or bypass
-              the Release Gate.
+              Frequent rules appear in at least {governanceInsights.recurringRuleThreshold} requests.
+              Accepting a request still requires a separate campaign review.
             </p>
           </>
         ) : null}
-      </section>
-
-      <section className="bf-manager-table-card">
-        <div className="bf-manager-table-header">
-          <div>
-            <h2>Submission register</h2>
-            <p>Latest status and ownership across the workspace.</p>
-          </div>
-          <label className="bf-manager-filter">
-            <span className="bf-manager-sr-only">Filter submissions by status</span>
-            <select value={filter} onChange={(event) => setFilter(event.target.value)}>
-              <option value="ALL">All statuses</option>
-              <option value="DRAFT">Draft</option>
-              <option value="IN_REVIEW">In review</option>
-              <option value="CHANGES_REQUESTED">Changes requested</option>
-              <option value="APPROVED">Approved</option>
-            </select>
-          </label>
-        </div>
-
-        {loading ? (
-          <div className="bf-manager-empty">Loading submission register…</div>
-        ) : filtered.length === 0 ? (
-          <div className="bf-manager-empty">
-            <strong>No submissions in this view</strong>
-            <p>Change the status filter or return when creators save campaigns.</p>
-          </div>
-        ) : (
-          <div className="bf-manager-table-scroll">
-            <table className="bf-manager-table">
-              <thead>
-                <tr>
-                  <th>Campaign</th>
-                  <th>Creator</th>
-                  <th>Status</th>
-                  <th>Reviewer</th>
-                  <th>Updated</th>
-                  <th>History</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((item) => {
-                  const meta = STATUS_META[item.status] ?? {
-                    label: item.status.replace(/_/g, ' '),
-                    className: 'draft',
-                  }
-                  return (
-                    <tr
-                      key={item.id}
-                      className="bf-manager-row-clickable"
-                      tabIndex={0}
-                      role="button"
-                      aria-label={`Open campaign ${item.title}`}
-                      onClick={() => onOpenSubmission(item.id)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault()
-                          onOpenSubmission(item.id)
-                        }
-                      }}
-                    >
-                      <td>
-                        <strong>{item.title}</strong>
-                        <small>{item.brandProfile?.name ?? 'BrandFlight'}</small>
-                      </td>
-                      <td>{item.creator?.name ?? '—'}</td>
-                      <td>
-                        <span className={`bf-manager-status ${meta.className}`}>{meta.label}</span>
-                      </td>
-                      <td>{item.reviewer?.name ?? '—'}</td>
-                      <td>{dateLabel(item.updatedAt)}</td>
-                      <td>
-                        <span>
-                          {item._count?.revisions ?? 0}{' '}
-                          {item._count?.revisions === 1 ? 'revision' : 'revisions'}
-                        </span>
-                        <small>{item._count?.comments ?? 0} comments</small>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <p className="bf-manager-register-footnote">
-          This register is read-only. Decisions are recorded from the Review Queue.
-        </p>
       </section>
     </section>
   )

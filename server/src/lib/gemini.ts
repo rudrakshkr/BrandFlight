@@ -111,7 +111,7 @@ export async function runSemanticAudit(
         do not automatically declare it false.
         9. Keep the human-readable suggestion field as guidance, separate from the direct replacement field.
         10. Return an empty findings array when no meaningful issue exists.
-        11. Return JSON matching the required schema, without markdown.
+        11. Report each issue once. Use the shortest exact excerpt that shows the issue. Keep titles and advice short and use everyday words.\n        12. Return JSON matching the required schema, without markdown.
         `,
     },
   });

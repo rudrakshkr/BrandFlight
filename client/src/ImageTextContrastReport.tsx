@@ -61,7 +61,7 @@ export default function ImageTextContrastReport({ analysis }: Props) {
   const summary = hasLegacyEstimates
     ? 'This result predates pixel sampling. Run the image audit again.'
     : analysis.regions.length > 0
-      ? `${analysis.regions.length} text region(s) · ${passed} passed · ${failed} below target · ${manual} need review`
+      ? `${passed} passed · ${failed} below target · ${manual} to check`
       : analysis.status === 'NO_TEXT_DETECTED'
         ? 'No visible text was located.'
         : 'Text contrast could not be screened. Retry the image audit.'
@@ -73,8 +73,7 @@ export default function ImageTextContrastReport({ analysis }: Props) {
     >
       <div className="bf-image-text-contrast-heading">
         <div>
-          <span className="bf-contrast-eyebrow">ACCESSIBILITY · IMAGE PREFLIGHT</span>
-          <h3>Text contrast screening</h3>
+          <h3>Text contrast</h3>
           <p>{summary}</p>
         </div>
 
@@ -83,9 +82,7 @@ export default function ImageTextContrastReport({ analysis }: Props) {
         </span>
       </div>
 
-      <p className="bf-image-text-contrast-method">
-        Contrast colours are sampled from the uploaded artwork, not estimated by AI.
-      </p>
+      <p className="bf-image-text-contrast-method">Colors are measured from the uploaded image.</p>
 
       {analysis.regions.length > 0 && (
         <div className="bf-image-text-contrast-regions">
@@ -159,7 +156,7 @@ export default function ImageTextContrastReport({ analysis }: Props) {
 
                 {region.referencePair && (
                   <div className="bf-image-text-reference-pair">
-                    <span>Brand-approved reference for this role</span>
+                    <span>Approved colors</span>
                     <span>
                       <i style={{ backgroundColor: region.referencePair.foregroundHex }} aria-hidden="true" />
                       Text <code>{region.referencePair.foregroundHex}</code>
@@ -168,7 +165,7 @@ export default function ImageTextContrastReport({ analysis }: Props) {
                       <i style={{ backgroundColor: region.referencePair.backgroundHex }} aria-hidden="true" />
                       Background <code>{region.referencePair.backgroundHex}</code>
                     </span>
-                    <small>Reference only · not the measured colours in this image</small>
+                    <small>For comparison only</small>
                   </div>
                 )}
 
@@ -180,7 +177,9 @@ export default function ImageTextContrastReport({ analysis }: Props) {
 
                 {!legacy && region.evaluation === 'MANUAL_REVIEW' && (
                   <p className="bf-image-text-contrast-note">
-                    {getManualReviewMessage(region.backgroundType)}
+                    {region.measurement === 'PIXEL_SAMPLE' && region.contrastRatio !== null
+                      ? 'This result is close to the target. Check it in the final image.'
+                      : getManualReviewMessage(region.backgroundType)}
                   </p>
                 )}
               </article>
